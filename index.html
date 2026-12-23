@@ -1,0 +1,2301 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Roselily Bouquet — 3D Procedural Point Cloud</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,500;1,400&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #000000; color: #e2e8f0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      touch-action: none;
+    }
+    #canvas-wrap {
+      position: fixed; inset: 0; z-index: 1;
+      background: radial-gradient(circle at 50% 42%, #06101c 0%, #02050a 48%, #000000 100%);
+    }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+
+    /* Minimal frosted HUD */
+    .glass {
+      background: rgba(8, 13, 22, 0.58);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 197, 255, 0.16);
+    }
+    .btn-pill {
+      transition: all 0.2s ease;
+      border: 1px solid rgba(186, 230, 253, 0.16);
+      background: rgba(15, 23, 42, 0.45);
+      color: #cbd5e1;
+    }
+    .btn-pill:hover {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(125, 211, 252, 0.45);
+      color: #f8fafc;
+    }
+    .btn-pill.active {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: rgba(125, 211, 252, 0.65);
+      color: #e0f2fe;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.2);
+    }
+
+    /* Code drawer mirroring diamondart.dev / halilcolak.dev */
+    #code-drawer {
+      position: fixed; left: 50%; bottom: 14px;
+      transform: translateX(-50%);
+      width: min(640px, calc(100vw - 24px));
+      height: 158px;
+      z-index: 15;
+      border-radius: 14px;
+      overflow: hidden;
+      transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease, transform 0.32s ease;
+      background: linear-gradient(180deg, rgba(4, 7, 12, 0.72) 0%, rgba(2, 4, 8, 0.9) 100%);
+      border: 1px solid rgba(148, 197, 255, 0.13);
+      box-shadow: 0 12px 36px rgba(0,0,0,0.65);
+    }
+    #code-drawer.collapsed {
+      opacity: 0; transform: translateX(-50%) translateY(20px); pointer-events: none;
+    }
+    #code-scroll {
+      height: calc(100% - 28px);
+      overflow: hidden;
+      position: relative;
+      padding: 6px 14px 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      line-height: 1.52;
+      color: #94a3b8;
+      mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
+    }
+    #code-inner {
+      will-change: transform;
+      white-space: pre;
+    }
+    .kw { color: #7dd3fc; }
+    .fn { color: #f8fafc; font-weight: 500; }
+    .nu { color: #fde68a; }
+    .st { color: #a7f3d0; }
+    .cm { color: #475569; font-style: italic; }
+    .ln { color: #334155; display: inline-block; width: 28px; text-align: right; margin-right: 10px; }
+
+    /* Custom subtle range slider */
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      background: rgba(148, 163, 184, 0.22);
+      height: 4px; border-radius: 999px; outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 14px; height: 14px; border-radius: 50%;
+      background: #7dd3fc; border: 2px solid #020617;
+      cursor: pointer; box-shadow: 0 0 10px rgba(125, 211, 252, 0.6);
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 0.45; transform: scale(0.92); }
+      50% { opacity: 1; transform: scale(1.1); }
+    }
+    .live-dot { animation: pulseDot 2.2s ease-in-out infinite; }
+    @media (max-width: 640px) {
+      #code-drawer { height: 124px; bottom: 10px; }
+      #code-scroll { font-size: 9.5px; line-height: 1.45; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D WebGL Viewport -->
+  <div id="canvas-wrap"></div>
+
+  <!-- Top Header & Controls -->
+  <button id="btn-exit-cinema" class="fixed top-4 right-4 z-50 glass rounded-full px-3.5 py-1.5 text-[11px] font-medium text-sky-100 hidden hover:bg-sky-400/20 transition">Thoát Cinema</button>
+  <header id="main-header" class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none transition-opacity duration-500">
+    <div class="glass rounded-full px-3.5 py-1.5 flex items-center gap-2.5 pointer-events-auto shadow-lg">
+      <span class="w-2 h-2 rounded-full bg-sky-300 live-dot"></span>
+      <div class="flex flex-col leading-tight">
+        <span class="text-xs sm:text-sm font-medium tracking-wide text-slate-100">Roselily Bouquet</span>
+        <span id="stage-label" class="text-[10px] text-sky-200/75 tracking-wider">Đang gieo hạt...</span>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      <button id="btn-replay" class="btn-pill rounded-full px-3 py-1.5 text-[11px] font-medium flex items-center gap-1.5" title="Chạy lại hiệu ứng hội tụ">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <span>Gieo lại</span>
+      </button>
+      <button id="btn-play" class="btn-pill active rounded-full px-3 py-1.5 text-[11px] font-medium flex items-center gap-1.5" title="Tạm dừng / Tiếp tục">
+        <span id="play-icon">❚❚</span>
+        <span id="play-text">Tạm dừng</span>
+      </button>
+      <button id="btn-rotate" class="btn-pill active rounded-full px-2.5 py-1.5 text-[11px] font-medium" title="Tự động xoay">Xoay</button>
+      <button id="btn-butterflies" class="btn-pill active rounded-full px-2.5 py-1.5 text-[11px] font-medium" title="Ẩn/hiện bướm">Bướm</button>
+      <button id="btn-sound" class="btn-pill rounded-full px-2.5 py-1.5 text-[11px] font-medium flex items-center gap-1" title="Bật/tắt chuông gió">
+        <span id="sound-icon">♪</span><span class="hidden sm:inline">Âm thanh</span>
+      </button>
+      <button id="btn-note" class="btn-pill rounded-full px-2.5 py-1.5 text-[11px] font-medium" title="Ghi lời chúc">Lời chúc</button>
+      <button id="btn-cinema" class="btn-pill rounded-full px-2.5 py-1.5 text-[11px] font-medium" title="Chế độ máy quay điện ảnh">Cinema</button>
+      <button id="btn-snap" class="btn-pill rounded-full px-2.5 py-1.5 text-[11px] font-medium" title="Lưu ảnh PNG">Chụp ảnh</button>
+
+      <button id="btn-settings" class="btn-pill rounded-full px-2.5 py-1.5 text-[11px] font-medium flex items-center gap-1" title="Tùy chỉnh hiệu ứng">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Right-side compact Camera Preset Chips -->
+  <div id="cam-bar" class="fixed right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5 pointer-events-auto transition-opacity duration-500">
+    <button data-cam="front" class="btn-pill active rounded-lg px-2.5 py-1.5 text-[10px] font-medium text-center">Toàn cảnh</button>
+    <button data-cam="closeup" class="btn-pill rounded-lg px-2.5 py-1.5 text-[10px] font-medium text-center">Cận cảnh</button>
+    <button data-cam="top" class="btn-pill rounded-lg px-2.5 py-1.5 text-[10px] font-medium text-center">Từ trên</button>
+    <button data-cam="side" class="btn-pill rounded-lg px-2.5 py-1.5 text-[10px] font-medium text-center">Nghiêng</button>
+  </div>
+
+  <!-- Collapsible Settings Panel -->
+  <aside id="settings-panel" class="fixed top-14 right-3 z-30 w-64 glass rounded-2xl p-3.5 shadow-2xl hidden">
+    <div class="flex items-center justify-between mb-2.5">
+      <span class="text-xs font-medium text-sky-100">Điều khiển đám mây điểm</span>
+      <span id="pt-count-badge" class="text-[10px] font-mono text-sky-300/80">--</span>
+    </div>
+    <div class="space-y-3 text-[11px] text-slate-300">
+      <div>
+        <div class="flex justify-between mb-1"><span>Tan rã / Hội tụ</span><span id="val-disperse" class="text-sky-200 font-mono">0%</span></div>
+        <input id="sl-disperse" type="range" min="0" max="100" value="0" class="w-full" />
+      </div>
+      <div>
+        <div class="flex justify-between mb-1"><span>Kích thước hạt</span><span id="val-size" class="text-sky-200 font-mono">0.7x</span></div>
+        <input id="sl-size" type="range" min="40" max="180" value="70" class="w-full" />
+      </div>
+      <div>
+        <div class="flex justify-between mb-1"><span>Cường độ lấp lánh</span><span id="val-glow" class="text-sky-200 font-mono">1.0x</span></div>
+        <input id="sl-glow" type="range" min="0" max="200" value="100" class="w-full" />
+      </div>
+      <div>
+        <div class="flex justify-between mb-1"><span>Tốc độ gió nhẹ</span><span id="val-wind" class="text-sky-200 font-mono">1.0x</span></div>
+        <input id="sl-wind" type="range" min="0" max="220" value="100" class="w-full" />
+      </div>
+      <div class="pt-2 border-t border-slate-700/60">
+        <div class="text-[10px] text-slate-400 mb-1.5">Tông màu ánh sáng</div>
+        <div class="grid grid-cols-3 gap-1">
+          <button data-theme="ice" class="btn-pill active rounded-lg py-1 text-[10px] font-medium">Xanh băng</button>
+          <button data-theme="sunset" class="btn-pill rounded-lg py-1 text-[10px] font-medium">Hoàng hôn</button>
+          <button data-theme="lavender" class="btn-pill rounded-lg py-1 text-[10px] font-medium">Lavender</button>
+        </div>
+      </div>
+
+    </div>
+  </aside>
+
+
+
+
+
+  <!-- Luminous Greeting Card Display Overlay -->
+  <div id="note-display" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-15 text-center pointer-events-none px-5 max-w-lg hidden">
+    <div id="note-display-title" style="font-family:'Playfair Display',Georgia,serif; text-shadow:0 0 18px rgba(125,211,252,0.75);" class="text-lg sm:text-xl italic text-sky-100 tracking-wide"></div>
+    <div id="note-display-body" class="text-xs sm:text-sm text-slate-200/90 mt-0.5 leading-relaxed" style="text-shadow:0 1px 10px rgba(0,0,0,0.85);"></div>
+  </div>
+
+  <!-- Greeting Note Editor Modal -->
+  <div id="note-modal" class="fixed inset-0 z-40 flex items-center justify-center bg-black/55 backdrop-blur-sm hidden px-4">
+    <div class="glass rounded-2xl p-5 w-full max-w-sm shadow-2xl border border-sky-200/20">
+      <div class="flex items-center justify-between mb-3">
+        <span class="text-sm font-medium text-sky-100">Gửi lời chúc lên bó hoa</span>
+        <button id="note-close" class="text-slate-400 hover:text-slate-100 text-lg leading-none">×</button>
+      </div>
+      <div class="space-y-2.5">
+        <input id="note-input-title" type="text" maxlength="48" placeholder="Tên người nhận (vd: Gửi bạn thương)" class="w-full rounded-xl bg-slate-900/75 border border-slate-700/70 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+        <textarea id="note-input-body" rows="3" maxlength="160" placeholder="Viết lời nhắn ngắn..." class="w-full rounded-xl bg-slate-900/75 border border-slate-700/70 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400 resize-none"></textarea>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button id="note-clear" class="btn-pill rounded-full px-3 py-1.5 text-[11px]">Xóa</button>
+          <button id="note-share" class="btn-pill rounded-full px-3 py-1.5 text-[11px] text-sky-200">Sao chép link quà</button>
+          <button id="note-save" class="rounded-full px-4 py-1.5 text-[11px] font-medium bg-sky-400/90 hover:bg-sky-300 text-slate-950 transition">Hiển thị</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Subtle toast notification -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 glass rounded-full px-4 py-1.5 text-[11px] text-sky-100 opacity-0 pointer-events-none transition-opacity duration-300"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- Utility & Deterministic PRNG ----------
+  let seed = 20261223;
+  function rand() {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function randRange(a, b) { return a + (b - a) * rand(); }
+  function randNormal() {
+    let u = 0, v = 0;
+    while (u === 0) u = rand();
+    while (v === 0) v = rand();
+    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+  }
+  function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  function mix(a, b, t) { return a + (b - a) * t; }
+  function smoothstep(e0, e1, x) {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  function mixRGB(c1, c2, t) {
+    const k = clamp(t, 0, 1);
+    return [mix(c1[0], c2[0], k), mix(c1[1], c2[1], k), mix(c1[2], c2[2], k)];
+  }
+  function hexRGB(hex) {
+    return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
+  }
+  function vecNorm(x, y, z) {
+    const l = Math.hypot(x, y, z) || 1;
+    return [x / l, y / l, z / l];
+  }
+  function vecCross(a, b) {
+    return [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0]
+    ];
+  }
+  function makeBasis(axis, spin = 0) {
+    const z = vecNorm(axis[0], axis[1], axis[2]);
+    const ref = Math.abs(z[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const x0 = vecNorm(...vecCross(ref, z));
+    const y0 = vecCross(z, x0);
+    const cs = Math.cos(spin), sn = Math.sin(spin);
+    const x = [x0[0]*cs + y0[0]*sn, x0[1]*cs + y0[1]*sn, x0[2]*cs + y0[2]*sn];
+    const y = [-x0[0]*sn + y0[0]*cs, -x0[1]*sn + y0[1]*cs, -x0[2]*sn + y0[2]*cs];
+    return { x, y, z };
+  }
+  function toWorld(origin, basis, lx, ly, lz) {
+    return [
+      origin[0] + basis.x[0]*lx + basis.y[0]*ly + basis.z[0]*lz,
+      origin[1] + basis.x[1]*lx + basis.y[1]*ly + basis.z[1]*lz,
+      origin[2] + basis.x[2]*lx + basis.y[2]*ly + basis.z[2]*lz
+    ];
+  }
+  function dirToWorld(basis, lx, ly, lz) {
+    return vecNorm(
+      basis.x[0]*lx + basis.y[0]*ly + basis.z[0]*lz,
+      basis.x[1]*lx + basis.y[1]*ly + basis.z[1]*lz,
+      basis.x[2]*lx + basis.y[2]*ly + basis.z[2]*lz
+    );
+  }
+
+  // ---------- Scene Setup ----------
+  const wrap = document.getElementById('canvas-wrap');
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, 0.35, 9.2);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x000000, 1);
+  wrap.appendChild(renderer.domElement);
+
+  const bouquetGroup = new THREE.Group();
+  bouquetGroup.position.set(0, -0.15, 0);
+  scene.add(bouquetGroup);
+
+  // ---------- Soft Atmospheric Glow Aura (behind bouquet) ----------
+  function createAuraSprite(colorHex, scaleX, scaleY, posY, posZ, opacity) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(128, 128, 4, 128, 128, 126);
+    const rgb = hexRGB(colorHex);
+    const r = Math.round(rgb[0]*255), gr = Math.round(rgb[1]*255), b = Math.round(rgb[2]*255);
+    g.addColorStop(0, `rgba(${r},${gr},${b},${opacity})`);
+    g.addColorStop(0.35, `rgba(${r},${gr},${b},${opacity*0.42})`);
+    g.addColorStop(0.7, `rgba(${r},${gr},${b},${opacity*0.1})`);
+    g.addColorStop(1, `rgba(${r},${gr},${b},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+    const tex = new THREE.CanvasTexture(c);
+    const mat = new THREE.SpriteMaterial({
+      map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(0, posY, posZ);
+    sp.scale.set(scaleX, scaleY, 1);
+    return sp;
+  }
+  const auraBlue = createAuraSprite(0x38bdf8, 9.6, 8.2, 0.9, -2.4, 0.26);
+  const auraCream = createAuraSprite(0xfef3c7, 5.8, 5.0, 0.7, -1.9, 0.16);
+  const auraRim = createAuraSprite(0x93c5fd, 11.4, 6.8, 1.5, -2.8, 0.15);
+  const auraBaseMist = createAuraSprite(0xbae6fd, 6.2, 2.2, -2.55, -0.6, 0.14);
+  bouquetGroup.add(auraBlue, auraCream, auraRim, auraBaseMist);
+
+  // Soft diagonal volumetric sunbeam / god-ray canvas texture
+  function createLightRay(angleZ, posX, posY, posZ, scaleX, scaleY, colorHex, opacity) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 512;
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(128, 0, 128, 512);
+    const rgb = hexRGB(colorHex);
+    const r = Math.round(rgb[0]*255), gr = Math.round(rgb[1]*255), b = Math.round(rgb[2]*255);
+    g.addColorStop(0.0, `rgba(${r},${gr},${b},0)`);
+    g.addColorStop(0.18, `rgba(${r},${gr},${b},${opacity})`);
+    g.addColorStop(0.55, `rgba(${r},${gr},${b},${opacity*0.42})`);
+    g.addColorStop(1.0, `rgba(${r},${gr},${b},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 512);
+    ctx.globalCompositeOperation = 'destination-in';
+    const hg = ctx.createRadialGradient(128, 120, 12, 128, 220, 138);
+    hg.addColorStop(0.0, 'rgba(255,255,255,1)');
+    hg.addColorStop(0.55, 'rgba(255,255,255,0.45)');
+    hg.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = hg;
+    ctx.fillRect(0, 0, 256, 512);
+    ctx.globalCompositeOperation = 'source-over';
+    const tex = new THREE.CanvasTexture(c);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(scaleX, scaleY), mat);
+    mesh.position.set(posX, posY, posZ);
+    mesh.rotation.z = angleZ;
+    return mesh;
+  }
+  const ray1 = createLightRay(-0.34, -1.25, 1.35, -2.1, 3.8, 9.2, 0xbde0fe, 0.14);
+  const ray2 = createLightRay(-0.18, 0.45, 1.65, -2.3, 4.6, 10.2, 0xfef3c7, 0.09);
+  const ray3 = createLightRay(0.26, 1.85, 1.25, -2.5, 3.2, 8.6, 0x7dd3fc, 0.10);
+  scene.add(ray1, ray2, ray3);
+
+  // ---------- Point Cloud Builder ----------
+  const positions = [];
+  const colors = [];
+  const normals = [];
+  const sizes = [];
+  const departs = [];     // reveal start time in [0..1]
+  const scatters = [];    // 3D scatter offset vector
+  const phases = [];      // twinkle & breeze phase
+  const layerIds = [];    // 0: ribbon, 1: wrap, 2: foliage, 3: secondary flowers, 4: hero lotus, 5: sparkles
+
+  // Hybrid Translucent Velvet Under-Mesh (eliminates black pinholes & gives buttery smooth 3D volume!)
+  const mPos = [], mCol = [], mNrm = [], mIdx = [];
+  function pushQuad(v0, v1, v2, v3, c0, c1, c2, c3, n0, n1, n2, n3) {
+    const base = mPos.length / 3;
+    mPos.push(...v0, ...v1, ...v2, ...v3);
+    mCol.push(...c0, ...c1, ...c2, ...c3);
+    mNrm.push(...n0, ...n1, ...n2, ...n3);
+    mIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  function addPt(x, y, z, col, nrm, sz, dep, layer) {
+    positions.push(x, y, z);
+    colors.push(clamp(col[0],0,1), clamp(col[1],0,1), clamp(col[2],0,1));
+    normals.push(nrm[0], nrm[1], nrm[2]);
+    sizes.push(sz);
+    departs.push(clamp(dep, 0, 0.92));
+    // Elegant outward swirling scatter vector
+    const ang = Math.atan2(x, z) + randRange(-1.1, 1.1);
+    const rad = randRange(1.2, 3.8);
+    scatters.push(
+      Math.sin(ang) * rad + randNormal() * 0.55,
+      randRange(-1.6, 2.2) + randNormal() * 0.45,
+      Math.cos(ang) * rad + randNormal() * 0.55
+    );
+    phases.push(randRange(0, Math.PI * 2));
+    layerIds.push(layer);
+  }
+
+  // Exact palette sampled from Hoa.jpg
+  const P = {
+    paperBase:   hexRGB(0x9a9c93),
+    paperLight:  hexRGB(0xc2c4ba),
+    paperShadow: hexRGB(0x52544e),
+    paperFiber:  hexRGB(0x2d2f2b),
+    tissueWhite: hexRGB(0x939892),
+    ribbonCream: hexRGB(0xdedbd0),
+    ribbonShade: hexRGB(0x88867c),
+
+    leafDark:    hexRGB(0x1f5925),
+    leafMid:     hexRGB(0x45a33b),
+    leafLight:   hexRGB(0x8ad662),
+    stemGreen:   hexRGB(0x32752d),
+
+    lotusCream:  hexRGB(0xffffff),
+    lotusButter: hexRGB(0xf7f8b0),
+    lotusSky:    hexRGB(0x3b8ef6),
+    lotusIce:    hexRGB(0xa8d5ff),
+    lotusDeep:   hexRGB(0x1f5ec2),
+    lotusCrease: hexRGB(0x1e3a5f),
+    lotusCore:   hexRGB(0xd6f056),
+
+    delphBlue:   hexRGB(0x3b72eb),
+    delphLight:  hexRGB(0x9dc2ff),
+    delphDeep:   hexRGB(0x1e3e8a),
+    delphBud:    hexRGB(0x66c47e),
+
+    roseWhite:   hexRGB(0xfffffc),
+    roseCream:   hexRGB(0xf1f5c6),
+    roseCore:    hexRGB(0xa8c973),
+
+    alstroWhite: hexRGB(0xfffff9),
+    alstroCream: hexRGB(0xeef2c8),
+    alstroSpot:  hexRGB(0x2b1812),
+
+    sparkleBlue: hexRGB(0xbae6fd),
+    sparkleWarm: hexRGB(0xfef08a)
+  };
+
+  // ---------- 1. Fibrous Handmade Mulberry Wrapping Paper ----------
+  function buildWrap() {
+    // Back dramatic flared fan wrap (irregular mulberry sheet with wavy frayed edges)
+    const rows = 92, cols = 155;
+    for (let i = 0; i < rows; i++) {
+      const v = i / (rows - 1); // 0 bottom waist -> 1 top flared rim
+      for (let j = 0; j < cols; j++) {
+        const u = j / (cols - 1); // 0 left -> 1 right
+        const a = mix(-Math.PI * 0.78, Math.PI * 0.78, u);
+        // Asymmetric high-back flaring shape matching Hoa.jpg
+        const fanBoost = 0.22 * Math.sin(u * Math.PI * 2.0 - 0.6) + 0.16 * Math.cos(u * Math.PI * 3.1);
+        const fold = 0.19 * Math.sin(a * 5.2 + v * 1.4) + 0.08 * Math.sin(a * 11.0 - v * 2.0);
+        const rimWave = (0.14 * Math.sin(u * 13.0) + 0.09 * Math.cos(u * 23.0 + 0.7)) * Math.pow(v, 2.2);
+        const backLift = Math.cos(a * 0.65) * 0.85;
+
+        const r = mix(0.28, 2.55 + fanBoost + rimWave, Math.pow(v, 0.78)) + fold * v;
+        const y = mix(-1.45, 2.15 + backLift * 0.55 + rimWave * 1.3, v);
+        let x = r * Math.sin(a) * 1.04;
+        let z = -r * Math.cos(a) * 0.52 - 0.55 * v + fold * 0.35;
+
+        // Open front slightly lower so blooms sit proudly inside
+        if (Math.abs(a) > 1.75) {
+          z += Math.pow((Math.abs(a) - 1.75) / 0.7, 1.5) * 0.9;
+        }
+        // Subtle tattered organic edge density drop (feathery mulberry border)
+        const edgeDist = Math.min(1 - v, u, 1 - u);
+        if (edgeDist < 0.065 && rand() > edgeDist / 0.065 + 0.18) continue;
+        // Skip occasional points for natural fibrous texture
+        if (rand() < 0.14) continue;
+
+        const fiberNoise = Math.sin(x * 19.0 + y * 13.0) * Math.cos(z * 17.0 - y * 9.0);
+        let col = mixRGB(P.paperShadow, P.paperBase, smoothstep(-0.35, 0.55, v * 0.9 + fold * 1.4));
+        col = mixRGB(col, P.paperLight, smoothstep(0.62, 1.0, v) * 0.62);
+        // Dark mulberry speckles / fibers scattered in paper like Hoa.jpg
+        if (rand() < 0.048 || (fiberNoise > 0.78 && rand() < 0.32)) {
+          col = mixRGB(col, P.paperFiber, randRange(0.45, 0.88));
+        }
+
+        const nrm = vecNorm(Math.sin(a) * 0.6, 0.35 + v * 0.3, Math.cos(a) * 0.75 + fold * 0.4);
+        const dep = 0.06 + v * 0.24 + randRange(-0.02, 0.04);
+        addPt(x, y, z, col, nrm, randRange(0.036, 0.058), dep, 1);
+      }
+    }
+
+    // Frayed translucent silk fibers along the top rim
+    for (let k = 0; k < 1400; k++) {
+      const u = rand();
+      const a = mix(-Math.PI * 0.74, Math.PI * 0.74, u);
+      const fanBoost = 0.22 * Math.sin(u * Math.PI * 2.0 - 0.6);
+      const r = 2.55 + fanBoost + randRange(-0.06, 0.24);
+      const y = 2.15 + Math.cos(a * 0.65) * 0.45 + randRange(-0.05, 0.22);
+      const x = r * Math.sin(a) * 1.04 + randNormal() * 0.06;
+      const z = -r * Math.cos(a) * 0.52 - 0.55 + randNormal() * 0.08;
+      addPt(x, y, z, mixRGB(P.paperLight, [1,1,1], 0.5), [0,0.6,0.8], randRange(0.022, 0.042), 0.28 + randRange(0, 0.08), 1);
+    }
+
+    // Lower skirt wrap below waist
+    const sRows = 42, sCols = 80;
+    for (let i = 0; i < sRows; i++) {
+      const v = i / (sRows - 1);
+      for (let j = 0; j < sCols; j++) {
+        const u = j / (sCols - 1);
+        const a = mix(-Math.PI * 0.9, Math.PI * 0.9, u);
+        const pleat = 0.1 * Math.sin(a * 6.5 + v * 0.8);
+        const r = mix(0.32, 0.98, Math.pow(v, 0.85)) + pleat;
+        const y = mix(-1.45, -2.95, v);
+        const x = r * Math.sin(a) * 0.95;
+        const z = r * Math.cos(a) * 0.68 - 0.18;
+        let col = mixRGB(P.paperShadow, P.paperBase, smoothstep(-0.2, 0.7, Math.cos(a) * 0.5 + 0.5 - v * 0.25));
+        if (rand() < 0.04) col = mixRGB(col, P.paperFiber, 0.72);
+        const nrm = vecNorm(Math.sin(a), -0.15, Math.cos(a));
+        addPt(x, y, z, col, nrm, randRange(0.036, 0.056), 0.02 + (1 - v) * 0.08, 1);
+      }
+    }
+
+    // Front inner silky tissue paper pleats framing the lower blooms
+    for (let i = 0; i < 42; i++) {
+      const v = i / 41;
+      for (let j = 0; j < 95; j++) {
+        const u = j / 94;
+        const a = mix(-1.45, 1.45, u);
+        const wave = 0.14 * Math.sin(a * 7.2 + v * 1.1) + 0.06 * Math.cos(a * 14.0);
+        const r = mix(0.34, 1.85, Math.pow(v, 0.8)) + wave;
+        const y = mix(-1.4, -0.05 + 0.35 * Math.pow(Math.abs(a)/1.45, 1.5), v);
+        const x = r * Math.sin(a) * 0.96;
+        const z = r * Math.cos(a) * 0.62 + 0.15 + wave * 0.35;
+        if (rand() < 0.15) continue;
+        const col = mixRGB(P.paperShadow, P.tissueWhite, 0.58 + 0.35 * Math.sin(a * 7.2) * 0.5 + 0.25 * v);
+        addPt(x, y, z, col, vecNorm(Math.sin(a)*0.5, 0.3, 0.85), randRange(0.035, 0.054), 0.12 + v * 0.16, 1);
+      }
+    }
+  }
+
+  // ---------- 2. Satin Ribbon Waist & Flowing Tails ----------
+  function buildRibbon() {
+    // Waist wrap band
+    for (let i = 0; i < 1600; i++) {
+      const u = rand();
+      const a = u * Math.PI * 2;
+      const band = randRange(-0.14, 0.14);
+      const r = 0.36 + 0.03 * Math.cos(a * 2.0) + band * 0.15;
+      const x = r * Math.sin(a) * 1.05;
+      const z = r * Math.cos(a) * 0.82 - 0.14;
+      const y = -1.44 + band;
+      const col = mixRGB(P.ribbonShade, P.ribbonCream, 0.5 + 0.45 * Math.cos(a));
+      addPt(x, y, z, col, vecNorm(Math.sin(a), 0.15, Math.cos(a)), randRange(0.036, 0.052), 0.0 + randRange(0, 0.07), 0);
+    }
+    // Two soft bow loops
+    [-1, 1].forEach(side => {
+      for (let i = 0; i < 750; i++) {
+        const t = rand() * Math.PI * 2;
+        const w = randRange(-0.08, 0.08);
+        const lx = side * (0.28 + 0.24 * Math.cos(t));
+        const ly = -1.42 + 0.18 * Math.sin(t) + w * 0.3;
+        const lz = 0.34 + 0.12 * Math.sin(t * 2) + w * 0.45;
+        addPt(lx, ly, lz, mixRGB(P.ribbonShade, P.ribbonCream, 0.65 + 0.3*Math.sin(t)), [side*0.4, 0.3, 0.85], randRange(0.032, 0.046), 0.04 + randRange(0, 0.06), 0);
+      }
+      // Hanging flowing tail
+      for (let i = 0; i < 950; i++) {
+        const t = rand();
+        const w = randRange(-0.075, 0.075);
+        const x = side * (0.14 + t * 0.44 + 0.08 * Math.sin(t * 5.0)) + w;
+        const y = -1.52 - t * 1.48;
+        const z = 0.34 + 0.08 * Math.sin(t * 6.0 + side) + t * 0.05;
+        addPt(x, y, z, mixRGB(P.ribbonShade, P.ribbonCream, 0.58 + 0.35 * (1 - t)), [side*0.2, 0.1, 0.95], randRange(0.032, 0.048), 0.05 + t * 0.06, 0);
+      }
+    });
+  }
+
+  // ---------- 3. Stems, Foliage & Eucalyptus Sprigs ----------
+  function buildStem(p0, p1, p2, count, radius, dep) {
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      const mt = 1 - t;
+      const cx = mt*mt*p0[0] + 2*mt*t*p1[0] + t*t*p2[0];
+      const cy = mt*mt*p0[1] + 2*mt*t*p1[1] + t*t*p2[1];
+      const cz = mt*mt*p0[2] + 2*mt*t*p1[2] + t*t*p2[2];
+      const ang = rand() * Math.PI * 2;
+      addPt(cx + Math.cos(ang)*radius, cy, cz + Math.sin(ang)*radius,
+            mixRGB(P.leafDark, P.stemGreen, 0.5 + 0.4*t), [Math.cos(ang), 0.2, Math.sin(ang)],
+            randRange(0.028, 0.04), dep + t * 0.08, 2);
+    }
+  }
+
+  function buildLeaf(origin, axis, spin, length, width, arch, dep, lightBias = 0) {
+    const b = makeBasis(axis, spin + randRange(-0.22, 0.22));
+    const ns = Math.max(12, Math.floor(length * 26));
+    const nu = 9;
+    const sideBend = randRange(-0.22, 0.22) * length;
+    const twistMax = randRange(-0.42, 0.42);
+    const waveFreq = randRange(3.2, 5.2);
+    const wavePhase = randRange(0, Math.PI * 2);
+    const shadeVar = randRange(-0.15, 0.2);
+    const gV = [], gC = [], gN = [];
+
+    for (let i = 0; i < ns; i++) {
+      const s = i / (ns - 1);
+      const halfW = width * Math.sin(Math.pow(s, 0.68) * Math.PI);
+      const zCurve = s * length;
+      const yCurve = -arch * Math.pow(s, 1.85) + 0.06 * length * Math.sin(s * Math.PI);
+      const xBend = sideBend * s * s;
+      const twist = twistMax * s;
+      const ct = Math.cos(twist), st = Math.sin(twist);
+
+      for (let j = 0; j < nu; j++) {
+        const u = (j / (nu - 1)) * 2 - 1;
+        const lx = u * halfW;
+        const lyFold = Math.abs(u) * 0.065 * width + 0.028 * width * Math.sin(s * Math.PI * waveFreq + wavePhase) * Math.abs(u);
+        const rx = lx * ct - lyFold * st + xBend;
+        const ry = lx * st + lyFold * ct + yCurve;
+        const wp = toWorld(origin, b, rx, ry, zCurve);
+        const nrm = dirToWorld(b, u * 0.38 + st * 0.25, 0.88, -0.22);
+        const vein = Math.exp(-Math.abs(u) * 12.0) * 0.42;
+        let col = mixRGB(P.leafDark, P.leafMid, clamp(smoothstep(0.08, 0.85, s) * 0.78 + lightBias * 0.25 + shadeVar, 0, 1));
+        col = mixRGB(col, P.leafLight, vein + smoothstep(0.62, 1.0, s) * 0.32);
+        addPt(wp[0], wp[1], wp[2], col, nrm, randRange(0.032, 0.050), dep + s * 0.08, 2);
+        if (i % 2 === 0 && j % 2 === 0) {
+          gV.push(wp); gC.push(col); gN.push(nrm);
+        }
+      }
+    }
+    const colsL = 5;
+    const rowsL = Math.floor(gV.length / colsL);
+    for (let r = 0; r < rowsL - 1; r++) {
+      for (let c = 0; c < colsL - 1; c++) {
+        const a = r * colsL + c, b2 = a + 1, d = (r + 1) * colsL + c, e2 = d + 1;
+        if (gV[e2]) pushQuad(gV[a], gV[b2], gV[e2], gV[d], gC[a], gC[b2], gC[e2], gC[d], gN[a], gN[b2], gN[e2], gN[d]);
+      }
+    }
+  }
+
+  function buildAllFoliage() {
+    // Rich radiating leaves echoing the green arcs in Hoa.jpg
+    const leafSpecs = [
+      // Left lush emerald sprays curving outward to frame left Roselily
+      { o: [-0.95, 0.28, 0.25], a: [-0.96, 0.48, 0.38], s: 0.2, l: 1.25, w: 0.28, arch: 0.24 },
+      { o: [-1.22, 0.78, 0.08], a: [-0.82, 0.92, 0.28], s: -0.25, l: 1.42, w: 0.24, arch: 0.26 },
+      { o: [-1.05, -0.22, 0.52], a: [-0.88, -0.10, 0.68], s: 0.42, l: 1.02, w: 0.30, arch: 0.18 },
+      { o: [-0.48, -0.58, 0.72], a: [-0.55, -0.38, 0.82], s: 0.1, l: 0.92, w: 0.28, arch: 0.16 },
+      { o: [-1.38, 0.35, 0.15], a: [-0.95, 0.18, 0.45], s: 0.3, l: 1.08, w: 0.24, arch: 0.20 },
+      // Right lush emerald sprays framing the grand open Roselily & roses
+      { o: [1.12, 0.68, 0.18], a: [0.88, 0.62, 0.38], s: 0.35, l: 1.32, w: 0.25, arch: 0.26 },
+      { o: [1.28, 0.22, 0.45], a: [0.95, 0.22, 0.58], s: -0.2, l: 1.12, w: 0.28, arch: 0.22 },
+      { o: [0.88, 1.18, -0.05], a: [0.68, 0.95, 0.15], s: 0.25, l: 1.25, w: 0.22, arch: 0.20 },
+      { o: [1.02, -0.32, 0.62], a: [0.82, 0.08, 0.72], s: 0.15, l: 0.96, w: 0.26, arch: 0.16 },
+      { o: [1.35, -0.05, 0.38], a: [0.96, -0.18, 0.52], s: -0.3, l: 0.98, w: 0.24, arch: 0.18 },
+      // Interior bright emerald contrast collars right behind the 3 Roselilies!
+      { o: [-0.28, 0.42, 0.25], a: [-0.22, 0.85, 0.48], s: 0.5, l: 0.88, w: 0.28, arch: 0.14 },
+      { o: [0.38, 0.22, 0.36], a: [0.48, 0.52, 0.68], s: -0.35, l: 0.84, w: 0.26, arch: 0.12 },
+      { o: [-0.68, 0.98, 0.06], a: [-0.45, 0.95, 0.22], s: 0.3, l: 1.02, w: 0.25, arch: 0.18 },
+      { o: [0.58, 0.88, 0.06], a: [0.38, 0.95, 0.28], s: -0.2, l: 0.96, w: 0.24, arch: 0.18 }
+    ];
+    leafSpecs.forEach((lf, idx) => {
+      buildLeaf(lf.o, lf.a, lf.s, lf.l, lf.w, lf.arch, 0.22 + (idx % 4) * 0.03, (idx % 3) * 0.35);
+    });
+
+    // Delicate arched sprig stems with tiny oval leaflets
+    const sprigs = [
+      { p0: [-1.05, 0.8, -0.2], p1: [-1.45, 1.55, -0.15], p2: [-1.75, 2.05, 0.05] },
+      { p0: [0.95, 0.75, -0.15], p1: [1.55, 1.35, 0.05], p2: [1.95, 1.65, 0.22] },
+      { p0: [1.05, 0.15, 0.15], p1: [1.62, 0.55, 0.35], p2: [1.92, 0.85, 0.45] },
+      { p0: [-0.95, 0.05, 0.25], p1: [-1.52, 0.42, 0.45], p2: [-1.85, 0.65, 0.58] }
+    ];
+    sprigs.forEach((sp, sIdx) => {
+      buildStem(sp.p0, sp.p1, sp.p2, 55, 0.018, 0.24 + sIdx * 0.02);
+      for (let k = 1; k <= 6; k++) {
+        const t = k / 7;
+        const mt = 1 - t;
+        const pt = [
+          mt*mt*sp.p0[0] + 2*mt*t*sp.p1[0] + t*t*sp.p2[0],
+          mt*mt*sp.p0[1] + 2*mt*t*sp.p1[1] + t*t*sp.p2[1],
+          mt*mt*sp.p0[2] + 2*mt*t*sp.p1[2] + t*t*sp.p2[2]
+        ];
+        const side = (k % 2 === 0 ? 1 : -1);
+        buildLeaf(pt, [side * 0.7 + (sp.p2[0] > 0 ? 0.4 : -0.4), 0.5, 0.35], side * 0.3, 0.26 + (1-t)*0.12, 0.11, 0.05, 0.28 + t*0.08, 0.4);
+      }
+    });
+  }
+
+  // ---------- 4. HERO DOUBLE-PETAL ROSELILY (HOA LY KÉP) BLOOMS ----------
+  function buildRoselily(origin, axis, scale, blueIntensity, openness, depBase) {
+    const b = makeBasis(axis, randRange(0, Math.PI * 2));
+
+    // A. Tightly furled creamy-celadon inner rosebud heart (signature Roselily trait — NO flat disc!)
+    const budPetals = 11;
+    for (let k = 0; k < budPetals; k++) {
+      const q = k / (budPetals - 1);
+      const a0 = k * 2.39996; // golden angle spiral like a rosebud
+      const ca = Math.cos(a0), sa = Math.sin(a0);
+      const bLen = scale * mix(0.24, 0.44, q);
+      const bWid = scale * mix(0.11, 0.19, q);
+      const bTilt = mix(0.08, 0.28 + 0.12 * openness, q);
+      const ns = 16, nu = 12;
+      for (let i = 0; i < ns; i++) {
+        const s = i / (ns - 1);
+        const wEnv = Math.sin(Math.pow(s, 0.68) * Math.PI) * (1 - 0.14 * s * s);
+        const halfW = bWid * wEnv;
+        // Gently curl inward near the tip to form a pointed bud heart
+        const radial = Math.sin(bTilt) * bLen * s + 0.04 * Math.sin(s * Math.PI) * scale - 0.06 * s * s * (1 - q) * scale;
+        const height = Math.cos(bTilt) * bLen * s + 0.06 * scale * Math.sin(s * Math.PI);
+        for (let j = 0; j < nu; j++) {
+          const u = (j / (nu - 1)) * 2 - 1;
+          const cup = -0.10 * u * u * wEnv * scale;
+          const wp = toWorld(origin, b, ca * radial - sa * (u * halfW), sa * radial + ca * (u * halfW), height + cup);
+          const nrm = dirToWorld(b, ca * (-0.45) - sa * (u * 0.45), sa * (-0.45) + ca * (u * 0.45), 0.78);
+          let col = mixRGB(P.lotusCore, P.lotusButter, smoothstep(0.0, 0.45, s));
+          col = mixRGB(col, P.lotusCream, smoothstep(0.32, 0.88, s));
+          if (q > 0.55 && s > 0.72) {
+            col = mixRGB(col, P.lotusIce, smoothstep(0.72, 1.0, s) * blueIntensity * 0.55);
+          }
+          addPt(wp[0], wp[1], wp[2], col, nrm, randRange(0.036, 0.052), depBase + q * 0.04, 4);
+        }
+      }
+    }
+
+    // B. Double-tiered recurved pointed lily petals with ruffled wavy edges & central midrib groove!
+    const rings = [
+      { n: 5, len: 0.78 * scale, wid: 0.25 * scale, tilt: mix(0.26, 0.54, openness), recurve: 0.16, ruffle: 0.028, tipBlue: 0.46 * blueIntensity, dep: 0.03 },
+      { n: 6, len: 0.96 * scale, wid: 0.30 * scale, tilt: mix(0.54, 0.88, openness), recurve: 0.28, ruffle: 0.044, tipBlue: 0.76 * blueIntensity, dep: 0.06 },
+      { n: 7, len: 1.09 * scale, wid: 0.34 * scale, tilt: mix(0.86, 1.24, openness), recurve: 0.36, ruffle: 0.056, tipBlue: 0.94 * blueIntensity, dep: 0.09 },
+      { n: 6, len: 1.18 * scale, wid: 0.38 * scale, tilt: mix(1.04, 1.46, openness), recurve: 0.42, ruffle: 0.064, tipBlue: 1.04 * blueIntensity, dep: 0.12 }
+    ];
+
+    rings.forEach((L, lIdx) => {
+      const spinOffset = lIdx * 1.18 + randRange(-0.35, 0.35);
+      for (let p = 0; p < L.n; p++) {
+        // Organic non-uniform angular spacing, length, width, droop, sideways sweep & twist per petal!
+        const ang = spinOffset + (p / L.n) * Math.PI * 2 + randRange(-0.22, 0.22);
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const lenVar = L.len * randRange(0.80, 1.18);
+        const widVar = L.wid * randRange(0.82, 1.18);
+        const tiltVar = L.tilt + randRange(-0.18, 0.20);
+        const recVar = L.recurve * randRange(0.65, 1.45);
+        const sideSweep = randRange(-0.19, 0.19) * scale;
+        const axialTwist = randRange(-0.28, 0.28);
+        const rufPhase = randRange(0, Math.PI * 2);
+        const rufFreq = randRange(4.0, 6.4);
+        const petalBlueBias = randRange(0.58, 1.32); // some petals creamy-blushed, neighbors vivid sky-blue!
+        const ns = 34, nu = 21;
+        const pGridV = [], pGridC = [], pGridN = [];
+
+        for (let i = 0; i < ns; i++) {
+          const s = i / (ns - 1); // 0 base -> 1 pointed reflexed tip
+          const widthEnv = Math.sin(Math.pow(s, 0.56) * Math.PI) * (1 - 0.11 * Math.pow(s, 4.0));
+          const halfW = widVar * widthEnv;
+          // Natural asymmetric S-curve recurve + graceful sideways sweep
+          const archBack = recVar * Math.pow(s, 2.25) * scale;
+          const radial = Math.sin(tiltVar) * lenVar * s + archBack * 0.44 + 0.06 * Math.sin(s * Math.PI) * scale;
+          const height = Math.cos(tiltVar) * lenVar * s - archBack * 0.94 + 0.12 * Math.sin(s * Math.PI) * scale;
+          const sweepOff = sideSweep * Math.pow(s, 1.75);
+          const tw = axialTwist * s;
+          const ctw = Math.cos(tw), stw = Math.sin(tw);
+
+          for (let j = 0; j < nu; j++) {
+            const u = (j / (nu - 1)) * 2 - 1;
+            const edgeFactor = Math.pow(Math.abs(u), 1.55);
+            const ruffleZ = L.ruffle * scale * edgeFactor * Math.sin(s * Math.PI * rufFreq + rufPhase + u * 2.1) * smoothstep(0.16, 0.9, s);
+            const midrib = -0.058 * (1 - Math.exp(-Math.abs(u) * 5.8)) * widthEnv * scale;
+            const lat = u * halfW;
+            const localZ = midrib + ruffleZ;
+            const rotLat = lat * ctw - localZ * stw + sweepOff;
+            const pz = height + (lat * stw + localZ * ctw);
+            const px = ca * radial - sa * rotLat;
+            const py = sa * radial + ca * rotLat;
+
+            const wp = toWorld(origin, b, px, py, pz);
+            // Analytical normal capturing the recurved S-bend & midrib crease for silky 3D lighting
+            const nrm = dirToWorld(b,
+              ca * (-Math.cos(tiltVar) * 0.48 + s * 0.38) - sa * (u * 0.52),
+              sa * (-Math.cos(tiltVar) * 0.48 + s * 0.38) + ca * (u * 0.52),
+              Math.sin(tiltVar) * 0.85 + 0.22 - s * 0.32
+            );
+
+            // Authentic Roselily gradient from photo: pale celadon-cream throat -> snowy ivory -> airbrushed dusty powder/sky blue tips
+            const tipFactor = smoothstep(0.34, 0.96, s) * L.tipBlue * petalBlueBias;
+            const edgeTint = smoothstep(0.52, 1.0, Math.abs(u)) * smoothstep(0.26, 0.92, s) * L.tipBlue * petalBlueBias * 0.42;
+            let col = mixRGB(P.lotusButter, P.lotusCream, smoothstep(0.0, 0.32, s));
+            col = mixRGB(col, P.lotusIce, clamp(smoothstep(0.26, 0.72, s) * L.tipBlue * 0.85 + edgeTint * 0.6, 0, 1));
+            col = mixRGB(col, P.lotusSky, clamp(tipFactor + edgeTint, 0, 1));
+            if (s > 0.72 && blueIntensity > 0.7) {
+              col = mixRGB(col, P.lotusDeep, smoothstep(0.72, 1.0, s) * 0.56);
+            }
+            // Petal-base ambient occlusion so layered double petals clearly separate
+            const baseAO = smoothstep(0.0, 0.22, s);
+            const layerShade = lIdx === 0 ? mix(0.84, 1.0, baseAO) : mix(0.72, 1.0, baseAO);
+            col = mixRGB(P.lotusCrease, col, layerShade);
+            // Crisp white central midrib highlight & translucent ruffled rim sheen
+            const midVein = Math.exp(-Math.abs(u) * 8.5) * (1 - s * 0.38) * 0.28;
+            const rimSheen = smoothstep(0.86, 1.0, Math.abs(u)) * 0.26;
+            col = mixRGB(col, [1, 1, 1], midVein + rimSheen);
+
+            addPt(wp[0], wp[1], wp[2], col, nrm, randRange(0.038, 0.056), depBase + L.dep + s * 0.14, 4);
+            // Collect coarse grid vertices for silky translucent velvet petal under-mesh
+            if (i % 2 === 0 && j % 2 === 0) {
+              pGridV.push(wp); pGridC.push(col); pGridN.push(nrm);
+            }
+          }
+        }
+        // Stitch smooth high-res velvety under-mesh for this petal (buttery curved tips!)
+        const colsM = 11; // j = 0,2,4,...,20
+        const rowsM = Math.floor(pGridV.length / colsM);
+        for (let r = 0; r < rowsM - 1; r++) {
+          for (let c = 0; c < colsM - 1; c++) {
+            const a = r * colsM + c, b2 = a + 1, d = (r + 1) * colsM + c, e2 = d + 1;
+            if (pGridV[e2]) {
+              pushQuad(pGridV[a], pGridV[b2], pGridV[e2], pGridV[d],
+                       pGridC[a], pGridC[b2], pGridC[e2], pGridC[d],
+                       pGridN[a], pGridN[b2], pGridN[e2], pGridN[d]);
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // ---------- 5. Blue Delphinium / Larkspur Spikes ----------
+  function buildDelphinium(basePos, topPos, floretCount, depBase) {
+    buildStem(basePos,
+      [(basePos[0]+topPos[0])*0.5 + randRange(-0.08, 0.08), (basePos[1]+topPos[1])*0.5, (basePos[2]+topPos[2])*0.5],
+      topPos, 40, 0.018, depBase - 0.04);
+
+    for (let f = 0; f < floretCount; f++) {
+      const t = f / Math.max(1, floretCount - 1);
+      const ang = f * 2.39996 + randRange(-0.2, 0.2); // golden angle spiral
+      const rad = mix(0.22, 0.06, t);
+      const fx = mix(basePos[0], topPos[0], t) + Math.cos(ang) * rad;
+      const fy = mix(basePos[1], topPos[1], t);
+      const fz = mix(basePos[2], topPos[2], t) + Math.sin(ang) * rad;
+      const axis = vecNorm(Math.cos(ang), 0.25 + t * 0.5, Math.sin(ang) + 0.6);
+      const b = makeBasis(axis, randRange(0, Math.PI * 2));
+
+      if (t > 0.86) {
+        // Greenish-blue unopened delphinium buds at tip
+        for (let k = 0; k < 55; k++) {
+          const th = rand() * Math.PI * 2, ph = rand() * Math.PI;
+          const r = 0.055;
+          const wp = toWorld([fx, fy, fz], b, r*Math.sin(ph)*Math.cos(th), r*Math.sin(ph)*Math.sin(th), r*Math.cos(ph)*1.25);
+          addPt(wp[0], wp[1], wp[2], mixRGB(P.delphBud, P.delphLight, Math.cos(ph)*0.5+0.5), dirToWorld(b, Math.cos(th), Math.sin(th), 0.4), randRange(0.028, 0.042), depBase + t * 0.14, 3);
+        }
+      } else {
+        // Ruffled 5-petal blue delphinium floret
+        const fScale = mix(0.18, 0.11, t);
+        for (let p = 0; p < 5; p++) {
+          const pa = (p / 5) * Math.PI * 2;
+          const cp = Math.cos(pa), sp = Math.sin(pa);
+          for (let i = 0; i < 24; i++) {
+            const s = rand();
+            const u = randRange(-1, 1);
+            const hw = fScale * 0.65 * Math.sin(s * Math.PI);
+            const r = s * fScale;
+            const z = 0.04 * Math.sin(u * 4.0) * s + 0.05 * s * s;
+            const wp = toWorld([fx, fy, fz], b, cp*r - sp*u*hw, sp*r + cp*u*hw, z);
+            let col = mixRGB(P.delphDeep, P.delphBlue, smoothstep(0.1, 0.65, s));
+            col = mixRGB(col, P.delphLight, smoothstep(0.6, 1.0, s) * 0.72);
+            if (s < 0.24) col = mixRGB(col, P.roseWhite, 0.72);
+            const flutter = randNormal() * 0.012 * s;
+            addPt(wp[0] + flutter, wp[1] + flutter, wp[2] + flutter, col, dirToWorld(b, cp*0.4, sp*0.4, 0.85), randRange(0.028, 0.046), depBase + t * 0.14 + s * 0.04, 3);
+          }
+        }
+        // Tiny warm-ivory delphinium center eye for crisp realistic detail
+        for (let e = 0; e < 8; e++) {
+          const ea = (e / 8) * Math.PI * 2;
+          const ew = toWorld([fx, fy, fz], b, Math.cos(ea)*0.025, Math.sin(ea)*0.025, 0.025);
+          addPt(ew[0], ew[1], ew[2], P.roseCream, dirToWorld(b, 0, 0, 1), 0.028, depBase + t * 0.14, 3);
+        }
+      }
+    }
+  }
+
+  // ---------- 6. Creamy White Lisianthus / Roses ----------
+  function buildRose(origin, axis, scale, depBase) {
+    const b = makeBasis(axis, randRange(0, Math.PI * 2));
+    const petals = 15;
+    for (let k = 0; k < petals; k++) {
+      const q = k / (petals - 1);
+      const a0 = k * 2.39996;
+      const rBase = scale * (0.08 + 0.26 * q);
+      const tilt = mix(0.22, 0.92, Math.pow(q, 1.1));
+      const span = mix(1.45, 1.05, q);
+      const ns = 11, nu = 10;
+      for (let i = 0; i < ns; i++) {
+        const s = i / (ns - 1);
+        for (let j = 0; j < nu; j++) {
+          const u = (j / (nu - 1)) * 2 - 1;
+          const a = a0 + u * span * 0.52;
+          const r = rBase + Math.sin(tilt) * s * scale * 0.28 * (0.75 + 0.25 * Math.cos(u * Math.PI));
+          // Soft organic ruffled rose margin & velvety curled lip
+          const ruffle = 0.036 * scale * Math.sin(u * Math.PI * 2.5 + k * 1.1) * s * s;
+          const curlOut = 0.05 * scale * Math.pow(s, 2.2) * q;
+          const z = (Math.cos(tilt) * s * 0.34 + 0.08 * q) * scale + ruffle;
+          const rr = r + curlOut;
+          const wp = toWorld(origin, b, Math.cos(a) * rr, Math.sin(a) * rr, z);
+          const nrm = dirToWorld(b, Math.cos(a)*0.65, Math.sin(a)*0.65, 0.68);
+          let col = mixRGB(P.roseCore, P.roseCream, smoothstep(0.0, 0.50, q));
+          col = mixRGB(col, P.roseWhite, smoothstep(0.18, 0.92, s * 0.62 + q * 0.48));
+          const edgeGlow = smoothstep(0.78, 1.0, s) * 0.22;
+          col = mixRGB(col, [1, 1, 1], edgeGlow);
+          addPt(wp[0], wp[1], wp[2], col, nrm, randRange(0.030, 0.046), depBase + q * 0.1 + s * 0.03, 3);
+        }
+      }
+    }
+  }
+
+  // ---------- 7. White Speckled Alstroemeria ----------
+  function buildAlstroemeria(origin, axis, scale, depBase) {
+    const b = makeBasis(axis, randRange(0, Math.PI * 2));
+    for (let p = 0; p < 6; p++) {
+      const a = (p / 6) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const isInner = (p % 2 === 0);
+      for (let i = 0; i < 65; i++) {
+        const s = rand();
+        const u = randRange(-1, 1);
+        const hw = (isInner ? 0.13 : 0.17) * scale * Math.sin(Math.pow(s, 0.7) * Math.PI);
+        const r = s * scale * 0.48;
+        const z = (0.14 * s - 0.18 * s * s) * scale + 0.08 * (1 - s);
+        const wp = toWorld(origin, b, ca*r - sa*u*hw, sa*r + ca*u*hw, z);
+        let col = mixRGB(P.alstroCream, P.alstroWhite, smoothstep(0.2, 0.9, s));
+        // Characteristic dark speckles on inner petals from Hoa.jpg
+        if (isInner && s > 0.25 && s < 0.85 && Math.abs(u) < 0.68 && rand() < 0.16) {
+          col = P.alstroSpot;
+        }
+        const softWave = 0.015 * scale * Math.sin(s * Math.PI * 3.0 + p) * Math.abs(u);
+        addPt(wp[0], wp[1], wp[2] + softWave, col, dirToWorld(b, ca*0.35, sa*0.35, 0.88), randRange(0.026, 0.040), depBase + s * 0.08, 3);
+      }
+    }
+    // Delicate slender arched stamens with soft golden-cream tips
+    for (let st = 0; st < 5; st++) {
+      const sa2 = (st / 5) * Math.PI * 2 + 0.3;
+      for (let k = 0; k < 10; k++) {
+        const t = k / 9;
+        const sr = 0.14 * scale * t;
+        const sz = (0.04 + 0.22 * t - 0.08 * t * t) * scale;
+        const wp = toWorld(origin, b, Math.cos(sa2)*sr, Math.sin(sa2)*sr, sz);
+        const sc = t > 0.82 ? P.lotusCore : P.alstroCream;
+        addPt(wp[0], wp[1], wp[2], sc, [0, 0, 1], t > 0.82 ? 0.034 : 0.018, depBase + 0.08, 3);
+      }
+    }
+  }
+
+  // ---------- 8. Small Pincushion / Scabiosa Center Ball ----------
+  function buildPincushion(origin, radius, depBase) {
+    for (let i = 0; i < 480; i++) {
+      const y = 1 - (i / 479) * 2;
+      const r = Math.sqrt(Math.max(0, 1 - y * y));
+      const th = i * 2.39996;
+      const spike = 1 + 0.22 * (rand() > 0.55 ? 1 : 0);
+      const px = origin[0] + Math.cos(th) * r * radius * spike;
+      const py = origin[1] + y * radius * spike;
+      const pz = origin[2] + Math.sin(th) * r * radius * spike;
+      const col = mixRGB(P.roseCore, P.roseWhite, clamp(spike - 0.35, 0, 1));
+      addPt(px, py, pz, col, vecNorm(Math.cos(th)*r, y, Math.sin(th)*r), randRange(0.022, 0.035), depBase + randRange(0, 0.08), 3);
+    }
+  }
+
+  // ---------- 9. Twinkling Starlight Sparkles ----------
+  function buildSparkles() {
+    for (let i = 0; i < 480; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = randRange(0.6, 2.75);
+      const y = randRange(-0.9, 2.45);
+      const x = Math.cos(a) * r * 0.95;
+      const z = Math.sin(a) * r * 0.58 + randRange(-0.3, 0.6);
+      const col = rand() > 0.35 ? P.sparkleBlue : P.sparkleWarm;
+      addPt(x, y, z, col, [0, 0, 1], randRange(0.04, 0.105), 0.55 + randRange(0, 0.35), 5);
+    }
+  }
+
+  // ---------- Assemble Exact Composition of Hoa.jpg ----------
+  buildWrap();
+  buildRibbon();
+  buildAllFoliage();
+
+  // Supporting flowers
+  buildDelphinium([0.62, 1.05, -0.35], [1.05, 2.15, -0.45], 22, 0.32); // Upper-right tall blue spike
+  buildDelphinium([-0.75, -0.05, 0.42], [-0.88, 0.65, 0.55], 13, 0.38); // Mid-left blue cluster with green buds
+
+  buildRose([-1.58, 1.48, -0.22], [-0.65, 0.45, 0.72], 0.58, 0.35);  // Upper-left cream rose
+  buildRose([-1.62, 0.18, 0.25], [-0.85, 0.1, 0.62], 0.54, 0.39);    // Mid-left ivory rose
+  buildRose([-0.98, -0.28, 0.62], [-0.55, -0.15, 0.85], 0.56, 0.42); // Lower-left tucked rose
+  buildRose([1.38, 0.42, 0.28], [0.78, 0.22, 0.7], 0.56, 0.36);      // Right cream rose
+  buildRose([1.18, -0.08, 0.55], [0.68, 0.05, 0.82], 0.52, 0.41);    // Lower-right white rose
+
+  buildAlstroemeria([-0.42, 1.15, 0.15], [-0.15, 0.55, 0.88], 0.62, 0.40);
+  buildAlstroemeria([-0.42, -0.45, 0.78], [-0.25, -0.12, 0.96], 0.66, 0.44);
+  buildAlstroemeria([1.12, 0.75, 0.18], [0.65, 0.35, 0.82], 0.58, 0.41);
+  buildAlstroemeria([-0.15, -0.58, 0.85], [-0.1, -0.25, 0.95], 0.52, 0.46);
+
+  buildPincushion([-0.12, 0.55, 0.58], 0.22, 0.48);
+
+  // 3 HERO DOUBLE-PETAL ROSELILY BLOOMS matching exact pose in 813bd613.jpeg!
+  buildRoselily([-0.92, 0.88, 0.56], [-0.50, 0.54, 0.70], 1.08, 0.94, 0.52, 0.48); // Left Upright Cupped Roselily
+  buildRoselily([0.22, 1.10, 0.48], [0.14, 0.70, 0.70], 1.12, 0.88, 0.44, 0.54);   // Top-Center Upright Roselily
+  buildRoselily([0.60, -0.14, 1.08], [0.24, -0.06, 0.97], 1.32, 1.12, 0.96, 0.58); // Lower-Right Grand Open Star Roselily
+
+  function buildBabysBreath() {
+    const centers = [
+      [-1.32, 1.18, 0.12], [-1.42, 0.62, 0.25], [1.22, 1.28, -0.18],
+      [1.48, 0.85, 0.08], [0.05, 1.62, -0.18], [-0.48, 1.55, -0.12],
+      [0.78, -0.68, 0.68], [-0.72, -0.58, 0.72], [1.45, -0.25, 0.52]
+    ];
+    centers.forEach((c, cIdx) => {
+      for (let f = 0; f < 10; f++) {
+        const fx = c[0] + randNormal() * 0.24;
+        const fy = c[1] + randNormal() * 0.22;
+        const fz = c[2] + randNormal() * 0.16;
+        // Thin tiny twig back toward cluster center
+        for (let t = 0; t < 8; t++) {
+          const k = t / 7;
+          addPt(mix(c[0], fx, k), mix(c[1], fy, k), mix(c[2], fz, k),
+                P.stemGreen, [0, 0.3, 0.9], 0.022, 0.44 + cIdx * 0.015, 2);
+        }
+        // Tiny 5-dot ivory star blossom
+        for (let p = 0; p < 18; p++) {
+          const ang = (p / 18) * Math.PI * 2;
+          const r = 0.032 + 0.034 * Math.abs(Math.sin(ang * 2.5));
+          const col = mixRGB(P.lotusCream, P.lotusIce, randRange(0, 0.28));
+          addPt(fx + Math.cos(ang)*r, fy + Math.sin(ang)*r, fz + randNormal()*0.015,
+                col, [Math.cos(ang)*0.3, Math.sin(ang)*0.3, 0.95], randRange(0.026, 0.038), 0.52 + cIdx * 0.02, 3);
+        }
+      }
+    });
+  }
+  buildBabysBreath();
+  buildSparkles();
+
+  const totalPoints = positions.length / 3;
+  document.getElementById('pt-count-badge').textContent = totalPoints.toLocaleString('vi-VN') + ' điểm';
+
+  // ---------- GPU ShaderMaterial for Point Cloud ----------
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aColor', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('aNormal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1));
+  geo.setAttribute('aDepart', new THREE.Float32BufferAttribute(departs, 1));
+  geo.setAttribute('aScatter', new THREE.Float32BufferAttribute(scatters, 3));
+  geo.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
+  geo.setAttribute('aLayer', new THREE.Float32BufferAttribute(layerIds, 1));
+
+  const uniforms = {
+    uTime: { value: 0 },
+    uReveal: { value: 0 },         // 0 -> 1 assembly progress
+    uDisperse: { value: 0 },       // user scatter slider 0 -> 1
+    uSizeMult: { value: 0.7 },
+    uGlowMult: { value: 1.0 },
+    uWindMult: { value: 1.0 },
+    uCursorWind: { value: new THREE.Vector2(0, 0) },
+    uThemeTint: { value: new THREE.Vector3(1.0, 1.0, 1.0) },
+    uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+    uLightDir: { value: new THREE.Vector3(0.45, 0.65, 0.85).normalize() }
+  };
+
+  const bouquetMat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: true,
+    vertexShader: `
+      attribute vec3 aColor;
+      attribute vec3 aNormal;
+      attribute float aSize;
+      attribute float aDepart;
+      attribute vec3 aScatter;
+      attribute float aPhase;
+      attribute float aLayer;
+
+      uniform float uTime;
+      uniform float uReveal;
+      uniform float uDisperse;
+      uniform float uSizeMult;
+      uniform float uGlowMult;
+      uniform float uWindMult;
+      uniform vec2 uCursorWind;
+      uniform vec3 uThemeTint;
+      uniform float uPixelRatio;
+      uniform vec3 uLightDir;
+
+      varying vec3 vColor;
+      varying float vAlpha;
+      varying float vIsSparkle;
+
+      void main() {
+        // Local reveal progress with smoothstep easing (identical feel to reference videos)
+        float span = 0.24;
+        float e = clamp((uReveal - aDepart) / span, 0.0, 1.0);
+        float ease = e * e * (3.0 - 2.0 * e);
+
+        // Combine reveal scatter & interactive disperse slider
+        float sc = (1.0 - ease) + uDisperse;
+        vec3 pos = position + aScatter * sc * (aLayer > 3.5 ? 1.15 : 0.92);
+
+        // Graceful swirling drift while airborne
+        float swirl = sc * 1.4;
+        float ang = swirl * (0.8 + 0.5 * sin(aPhase));
+        pos.x += sin(ang + uTime * 1.2) * swirl * 0.22;
+        pos.y += (cos(ang * 0.9) * 0.16 - 0.85 * (1.0 - ease)) * sc;
+
+        // Gentle breathing wind sway once assembled
+        float heightFactor = smoothstep(-1.5, 2.0, position.y);
+        float breeze = (0.018 * sin(uTime * 1.35 + aPhase * 0.4 + position.x) +
+                        0.012 * cos(uTime * 0.95 + position.y * 1.5)) * uWindMult * heightFactor * ease;
+        // Organic Bloom Unfurling Animation: Roselily petals start gently cupped inward as a bud & open smoothly!
+        if (aLayer > 3.5 && aLayer < 4.5) {
+          float bloomOpen = smoothstep(0.45, 0.98, uReveal);
+          float budEase = bloomOpen * bloomOpen * (3.0 - 2.0 * bloomOpen);
+          float cupIn = mix(0.68, 1.0, budEase);
+          pos.x = mix(pos.x * cupIn, pos.x, budEase);
+          pos.y += (1.0 - budEase) * 0.18 * smoothstep(-0.3, 1.5, pos.y);
+          pos.z = mix(pos.z * 0.85, pos.z, budEase);
+        }
+
+        pos.x += breeze + uCursorWind.x * 0.16 * heightFactor * ease;
+        pos.y += uCursorWind.y * 0.08 * heightFactor * ease;
+        pos.z += breeze * 0.65;
+
+        // Sparkle gentle float
+        if (aLayer > 4.5) {
+          pos.y += sin(uTime * 1.1 + aPhase) * 0.08;
+          pos.x += cos(uTime * 0.85 + aPhase * 1.3) * 0.06;
+        }
+
+        // Dual-tone cinematic lighting: moving warm-gold key + cool ice-cyan rim light
+        vec3 wn = normalize(mat3(modelMatrix) * aNormal);
+        vec3 movingKey = normalize(vec3(sin(uTime * 0.45) * 0.8 + 0.35, 0.72, cos(uTime * 0.45) * 0.4 + 0.78));
+        vec3 coolRimDir = normalize(vec3(-0.75, 0.45, -0.35));
+        float diff = max(dot(wn, movingKey), 0.0);
+        float rimCool = pow(max(dot(wn, coolRimDir), 0.0), 1.8);
+        vec3 halfVec = normalize(movingKey + vec3(0.0, 0.0, 1.0));
+        float spec = pow(max(dot(wn, halfVec), 0.0), 14.0) * 0.42 * uGlowMult;
+        float fresnel = pow(1.0 - max(dot(wn, vec3(0.0, 0.0, 1.0)), 0.0), 2.2);
+
+        // Gentle iridescent dewdrop shimmer wave rippling through the blooms
+        float wave = pow(0.5 + 0.5 * sin(uTime * 1.4 - position.y * 1.9 - position.x * 1.3), 6.0);
+        float sheenBoost = (aLayer > 3.5 && aLayer < 4.5) ? wave * 0.28 * uGlowMult : wave * 0.08 * uGlowMult;
+
+        vec3 shadeRGB = vec3(0.56) + vec3(0.55, 0.52, 0.46) * diff + vec3(0.28, 0.52, 0.88) * (rimCool * 0.38 + fresnel * 0.26 * uGlowMult);
+        float layerBoost = 1.0;
+        if (aLayer > 0.5 && aLayer < 1.5) layerBoost = 0.62;      // quieter wrap paper
+        else if (aLayer > 1.5 && aLayer < 2.5) layerBoost = 1.26; // vivid emerald foliage
+        else if (aLayer > 2.5 && aLayer < 4.5) layerBoost = 1.18; // luminous flowers
+        vec3 col = (aColor * uThemeTint) * shadeRGB * layerBoost + vec3(0.95, 0.98, 1.0) * (spec + sheenBoost) * (aLayer < 1.5 ? 0.25 : 1.0);
+
+        // Delicate twinkle pulse
+        float tw = 0.88 + 0.12 * sin(uTime * 3.1 + aPhase * 3.7);
+        if (aLayer > 4.5) {
+          float spTw = pow(0.5 + 0.5 * sin(uTime * 3.6 + aPhase * 4.2), 3.0);
+          col = aColor * (0.72 + 1.55 * spTw * uGlowMult);
+          vAlpha = spTw * ease * 0.65 * (1.0 - uDisperse * 0.35);
+          vIsSparkle = 1.0;
+        } else {
+          // Luminous stardust trail glow while particles fly in
+          float glowBoost = (1.0 - ease) * 0.72 * uGlowMult;
+          col += vec3(0.36, 0.68, 1.0) * glowBoost;
+          col *= mix(1.0, tw, 0.22 * uGlowMult);
+          float layerAlpha = (aLayer > 0.5 && aLayer < 1.5) ? 0.58 : 1.0;
+          vAlpha = clamp(e * 1.45, 0.0, 1.0) * layerAlpha * (1.0 - uDisperse * 0.26);
+          vIsSparkle = 0.0;
+        }
+        vColor = col;
+
+        vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        float dist = max(-mvPosition.z, 0.5);
+        // Finer, crisper micro-pearl flower particles as requested!
+        float sizeScale = (aLayer > 3.5 && aLayer < 4.5) ? 385.0 : 410.0;
+        float ptSize = aSize * uSizeMult * (sizeScale / dist) * uPixelRatio;
+        if (aLayer > 4.5) ptSize *= (1.15 + 0.75 * sin(uTime * 3.5 + aPhase * 4.0));
+        gl_PointSize = clamp(ptSize, 1.1, 14.5);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+      varying float vIsSparkle;
+
+      void main() {
+        if (vAlpha < 0.02) discard;
+        vec2 uv = gl_PointCoord - 0.5;
+        if (vIsSparkle > 0.5) {
+          // Crisp 4-point diamond starlight sparkle
+          float d = abs(uv.x) * abs(uv.y);
+          float r = length(uv);
+          float star = exp(-r * 6.5) + smoothstep(0.024, 0.0, d) * smoothstep(0.5, 0.05, r);
+          if (star < 0.08) discard;
+          gl_FragColor = vec4(vColor, star * vAlpha);
+        } else {
+          // Fine pearl-like micro-dot with delicate luminous core & crisp falloff
+          float r = length(uv);
+          if (r > 0.5) discard;
+          float core = smoothstep(0.48, 0.14, r);
+          float glint = smoothstep(0.24, 0.0, length(uv + vec2(0.08, -0.08))) * 0.24;
+          vec3 finalCol = vColor + vec3(glint);
+          gl_FragColor = vec4(finalCol, core * vAlpha * 0.94);
+        }
+      }
+    `
+  });
+
+  const bouquetPoints = new THREE.Points(geo, bouquetMat);
+  bouquetGroup.add(bouquetPoints);
+
+  // Add velvety translucent under-mesh for the 3 Hero Roselilies (zero black pinholes, soft porcelain depth!)
+  const meshGeo = new THREE.BufferGeometry();
+  meshGeo.setAttribute('position', new THREE.Float32BufferAttribute(mPos, 3));
+  meshGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(mCol, 3));
+  meshGeo.setAttribute('normal', new THREE.Float32BufferAttribute(mNrm, 3));
+  meshGeo.setIndex(mIdx);
+  const velvetMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: uniforms.uTime,
+      uReveal: uniforms.uReveal,
+      uDisperse: uniforms.uDisperse,
+      uThemeTint: uniforms.uThemeTint,
+      uCursorWind: uniforms.uCursorWind
+    },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `
+      attribute vec3 aColor;
+      uniform float uTime; uniform float uReveal; uniform float uDisperse; uniform vec2 uCursorWind;
+      varying vec3 vColor; varying vec3 vNormal; varying vec3 vViewPos;
+      void main() {
+        vColor = aColor;
+        vNormal = normalize(normalMatrix * normal);
+        vec3 p = position;
+        float hf = smoothstep(-1.5, 2.0, p.y);
+        float bOpen = smoothstep(0.45, 0.98, uReveal);
+        float bEase = bOpen * bOpen * (3.0 - 2.0 * bOpen);
+        p.x *= mix(0.72, 1.0, bEase);
+        p.x += uCursorWind.x * 0.14 * hf + 0.014 * sin(uTime * 1.3 + p.y) * hf;
+        p.y += uCursorWind.y * 0.07 * hf;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vViewPos = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uReveal; uniform float uDisperse; uniform vec3 uThemeTint;
+      varying vec3 vColor; varying vec3 vNormal; varying vec3 vViewPos;
+      void main() {
+        float vis = smoothstep(0.42, 0.88, uReveal) * clamp(1.0 - uDisperse * 1.6, 0.0, 1.0);
+        if (vis < 0.01) discard;
+        vec3 N = normalize(vNormal);
+        vec3 V = normalize(vViewPos);
+        if (dot(N, V) < 0.0) N = -N;
+        float diff = max(dot(N, normalize(vec3(0.4, 0.65, 0.8))), 0.0);
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.2);
+        vec3 col = (vColor * uThemeTint) * (0.42 + 0.58 * diff) + vec3(0.55, 0.82, 1.0) * fresnel * 0.35;
+        gl_FragColor = vec4(col, 0.30 * vis);
+      }
+    `
+  });
+  const velvetMesh = new THREE.Mesh(meshGeo, velvetMat);
+  bouquetGroup.add(velvetMesh);
+
+  // ---------- 10. Detailed Yet Soft Particle-Lag Morpho Butterflies ----------
+  function createButterfly(scale, trailCount, accentHex) {
+    const restX = [], restY = [], restZ = [], sides = [], followRates = [];
+    const bCol = [], bSz = [], bAlphaBase = [];
+    const accentRGB = hexRGB(accentHex);
+
+    for (let s of [-1, 1]) {
+      // Sculpted layered morpho wings (inner structure reads clearly, outer rim floats softly with delay!)
+      for (let i = 0; i < 1250; i++) {
+        const isFore = i < 760;
+        const u = Math.pow(rand(), 0.88);
+        const v = rand();
+        let x, y;
+        if (isFore) {
+          const scallop = 1.0 + 0.04 * Math.sin(v * Math.PI * 6.0);
+          const span = (Math.pow(Math.sin(v * Math.PI), 0.72) * 0.56 + 0.08) * scallop;
+          x = s * (0.014 + u * span);
+          y = mix(-0.04, 0.42, v) + 0.22 * u * Math.sin(v * Math.PI * 0.92);
+        } else {
+          const scallop = 1.0 + 0.05 * Math.sin(v * Math.PI * 5.0);
+          const tail = (v < 0.14 && u > 0.58) ? (0.14 - v) * 0.78 : 0.0;
+          const span = (Math.pow(Math.sin(v * Math.PI), 0.82) * 0.41 + 0.06) * scallop;
+          x = s * (0.014 + u * span);
+          y = mix(-0.37, 0.04, v) - tail;
+        }
+        // Subtle organic mist feathering ONLY on outermost edge (keeps inner wing anatomy crisp & readable!)
+        const isOuterMist = u > 0.82;
+        const jitter = isOuterMist ? Math.pow((u - 0.82) / 0.18, 1.5) * 0.085 : 0.008;
+        x += randNormal() * jitter * s;
+        y += randNormal() * jitter;
+        const z = 0.048 * Math.sin(u * Math.PI) * (isFore ? 1 : -0.62) + randNormal() * (0.008 + jitter * 0.35);
+
+        // Detailed morpho anatomy: delicate wing veins + luminous pearl spots + iridescent gradient
+        const vein = Math.abs(Math.sin((v * 5.0 + u * 1.9) * Math.PI));
+        const rimBand = u > 0.84;
+        let col, alpha;
+        if (rimBand) {
+          const isPearlSpot = Math.abs(Math.sin(v * Math.PI * 7.0)) > 0.82 && rand() < 0.48;
+          col = isPearlSpot ? hexRGB(0xf0f9ff) : mixRGB(hexRGB(0x0f2d59), accentRGB, 0.35);
+          alpha = isPearlSpot ? 0.92 : 0.48;
+        } else if (vein < 0.075) {
+          col = hexRGB(0xe0f2fe); // crisp glowing delicate veins inside wings!
+          alpha = 0.90;
+        } else {
+          const grad = mixRGB(hexRGB(0x0284c7), accentRGB, Math.pow(u, 0.85) * 0.85);
+          col = mixRGB(grad, hexRGB(0xf0f9ff), smoothstep(0.0, 0.25, u) * 0.45 + 0.18 * Math.pow(Math.sin(v * Math.PI), 2.0));
+          alpha = mix(0.88, 0.56, Math.pow(u, 1.4));
+        }
+
+        restX.push(x * scale); restY.push(y * scale); restZ.push(z * scale);
+        sides.push(s);
+        // Balanced inertial lag: core & veins hold clear silhouette (10-16), outer rim trails dreamily (3.0-5.8)!
+        const rate = rimBand ? randRange(2.8, 5.2) : (vein < 0.075 ? randRange(12.5, 16.0) : mix(14.0, 5.8, u) * randRange(0.85, 1.18));
+        followRates.push(rate);
+        bCol.push(col[0], col[1], col[2]);
+        bSz.push(rimBand ? randRange(0.028, 0.046) : (vein < 0.075 ? randRange(0.026, 0.036) : randRange(0.028, 0.044)));
+        bAlphaBase.push(alpha);
+      }
+
+      // Slender curved antennae with glowing pearl tips (tight follow rate so they stay graceful!)
+      for (let k = 0; k < 24; k++) {
+        const t = k / 23;
+        restX.push(s * (0.018 + t * 0.14 + 0.03 * t * t) * scale);
+        restY.push((0.21 + t * 0.27) * scale);
+        restZ.push((0.04 * t) * scale);
+        sides.push(0);
+        followRates.push(18.0);
+        const ac = t > 0.82 ? hexRGB(0xfef9c3) : hexRGB(0x93c5fd);
+        bCol.push(ac[0], ac[1], ac[2]);
+        bSz.push(t > 0.82 ? 0.046 : 0.022);
+        bAlphaBase.push(t > 0.82 ? 0.96 : 0.72);
+      }
+    }
+
+    // Luminous velvet thorax & body
+    for (let i = 0; i < 110; i++) {
+      const t = (i / 109) * 2 - 1;
+      const bodyW = 0.022 * Math.sin((t * 0.5 + 0.5) * Math.PI);
+      restX.push(randNormal() * bodyW * scale);
+      restY.push(t * 0.24 * scale);
+      restZ.push(randNormal() * bodyW * scale);
+      sides.push(0);
+      followRates.push(19.0);
+      const bc = mixRGB(hexRGB(0x1d4ed8), hexRGB(0xf0f9ff), 0.45 + 0.4 * (1 - Math.abs(t)));
+      bCol.push(bc[0], bc[1], bc[2]);
+      bSz.push(randRange(0.03, 0.044));
+      bAlphaBase.push(0.92);
+    }
+
+    const count = restX.length;
+    const worldPos = new Float32Array(count * 3);
+    const bGeo = new THREE.BufferGeometry();
+    bGeo.setAttribute('position', new THREE.BufferAttribute(worldPos, 3));
+    bGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(bCol, 3));
+    bGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(bSz, 1));
+    bGeo.setAttribute('aAlpha', new THREE.Float32BufferAttribute(bAlphaBase, 1));
+
+    const bMat = new THREE.ShaderMaterial({
+      uniforms: { uPixelRatio: uniforms.uPixelRatio },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
+        uniform float uPixelRatio;
+        varying vec3 vColor; varying float vAlpha;
+        void main() {
+          vColor = aColor; vAlpha = aAlpha;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(aSize * 310.0 / max(-mv.z, 0.5) * uPixelRatio, 1.4, 14.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor; varying float vAlpha;
+        void main() {
+          float r = length(gl_PointCoord - 0.5);
+          if (r > 0.5) discard;
+          // Velvety glowing pearl-bokeh dot: readable detail with soft dreamy falloff
+          float glow = exp(-r * r * 11.5);
+          gl_FragColor = vec4(vColor * 1.18, glow * vAlpha);
+        }
+      `
+    });
+    const wingPts = new THREE.Points(bGeo, bMat);
+    bouquetGroup.add(wingPts);
+
+    // Subtle soft aura halo following the butterfly
+    const aura = createAuraSprite(accentHex, 1.5 * scale, 1.3 * scale, 0, 0, 0.22);
+    bouquetGroup.add(aura);
+
+    // Ultra-soft fading silk ribbon trail behind the butterfly
+    const segs = 96;
+    const ribPos = new Float32Array(segs * 2 * 3);
+    const ribUV  = new Float32Array(segs * 2 * 2);
+    const ribIdx = [];
+    for (let i = 0; i < segs; i++) {
+      const t = i / (segs - 1);
+      ribUV[(i*2)*2] = t; ribUV[(i*2)*2+1] = 0;
+      ribUV[(i*2+1)*2] = t; ribUV[(i*2+1)*2+1] = 1;
+      if (i < segs - 1) {
+        const a = i*2, b = i*2+1, c = (i+1)*2, d = (i+1)*2+1;
+        ribIdx.push(a, b, c, b, d, c);
+      }
+    }
+    const ribGeo = new THREE.BufferGeometry();
+    ribGeo.setAttribute('position', new THREE.BufferAttribute(ribPos, 3));
+    ribGeo.setAttribute('uv', new THREE.BufferAttribute(ribUV, 2));
+    ribGeo.setIndex(ribIdx);
+    const ribMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor1: { value: new THREE.Color(accentHex) },
+        uColor2: { value: new THREE.Color(0xfef9c3) }
+      },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform vec3 uColor1; uniform vec3 uColor2; varying vec2 vUv;
+        void main() {
+          float edge = sin(vUv.y * 3.14159);
+          float fade = pow(1.0 - vUv.x, 1.85);
+          vec3 col = mix(vec3(0.92, 0.98, 1.0), mix(uColor1, uColor2, vUv.x * 0.5), smoothstep(0.0, 0.45, vUv.x));
+          gl_FragColor = vec4(col, pow(edge, 1.7) * fade * 0.38);
+        }
+      `
+    });
+    const ribbon = new THREE.Mesh(ribGeo, ribMat);
+    bouquetGroup.add(ribbon);
+
+    // Shimmering loose stardust drifting off the wings
+    const tPos = new Float32Array(trailCount * 3);
+    const tCol = new Float32Array(trailCount * 3);
+    const tLife = new Float32Array(trailCount);
+    const tVel = new Float32Array(trailCount * 3);
+    for (let i = 0; i < trailCount; i++) {
+      tLife[i] = rand();
+      const c = rand() > 0.32 ? mixRGB(accentRGB, hexRGB(0xf0f9ff), rand()) : hexRGB(0xfef08a);
+      tCol[i*3] = c[0]; tCol[i*3+1] = c[1]; tCol[i*3+2] = c[2];
+    }
+    const tGeo = new THREE.BufferGeometry();
+    tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
+    tGeo.setAttribute('aColor', new THREE.BufferAttribute(tCol, 3));
+    tGeo.setAttribute('aLife', new THREE.BufferAttribute(tLife, 1));
+    const tMat = new THREE.ShaderMaterial({
+      uniforms: { uPixelRatio: uniforms.uPixelRatio },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aColor; attribute float aLife; uniform float uPixelRatio;
+        varying vec3 vColor; varying float vAlpha;
+        void main() {
+          vColor = aColor; vAlpha = sin(aLife * 3.14159);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp((0.025 + 0.048 * (1.0 - aLife)) * 290.0 / max(-mv.z, 0.5) * uPixelRatio, 1.0, 11.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor; varying float vAlpha;
+        void main() {
+          float r = length(gl_PointCoord - 0.5);
+          if (r > 0.5) discard;
+          gl_FragColor = vec4(vColor, exp(-r * r * 12.0) * vAlpha * 0.85);
+        }
+      `
+    });
+    const trailPts = new THREE.Points(tGeo, tMat);
+    bouquetGroup.add(trailPts);
+
+    return {
+      group: wingPts, aura, wingPts, worldPos, restX, restY, restZ, sides, followRates,
+      trailPts, tPos, tLife, tVel, ribbon, ribPos, segs, history: [], initialized: false
+    };
+  }
+
+  const bf1 = createButterfly(1.06, 260, 0x38bdf8); // Morpho Cyan-Opal
+  const bf2 = createButterfly(0.80, 190, 0xa5b4fc); // Ice-Lavender accent
+
+  // ---------- 10B. Dreamy Background Effects: Celestial Halo Rings + Starfield + Drifting Petals ----------
+  const bgGroup = new THREE.Group();
+  bgGroup.position.set(0, 0.25, -3.9);
+  scene.add(bgGroup);
+
+  // Whisper-thin counter-rotating celestial dotted rings framing the bouquet
+  function makeHaloRing(radius, count, colorHex, opacity, dashed) {
+    const pos = [], col = [];
+    const rgb = hexRGB(colorHex);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      if (dashed && Math.sin(a * 6.0) < -0.15) continue;
+      pos.push(Math.cos(a) * radius, Math.sin(a) * radius, 0);
+      col.push(rgb[0], rgb[1], rgb[2]);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const m = new THREE.PointsMaterial({
+      size: 0.042, vertexColors: true, transparent: true, opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    return new THREE.Points(g, m);
+  }
+  const haloRing1 = makeHaloRing(3.45, 260, 0x7dd3fc, 0.20, true);
+  const haloRing2 = makeHaloRing(4.15, 280, 0xfef3c7, 0.12, true);
+  const haloRing3 = makeHaloRing(2.85, 200, 0xbae6fd, 0.13, false);
+  bgGroup.add(haloRing1, haloRing2, haloRing3);
+
+  // Distant twinkling starfield backdrop
+  const starCount = 420;
+  const starPos = new Float32Array(starCount * 3);
+  const starCol = new Float32Array(starCount * 3);
+  const starPh = new Float32Array(starCount);
+  for (let i = 0; i < starCount; i++) {
+    starPos[i*3]   = randRange(-11.5, 11.5);
+    starPos[i*3+1] = randRange(-6.8, 7.2);
+    starPos[i*3+2] = randRange(-7.5, -2.5);
+    const sc = rand() > 0.3 ? hexRGB(0xdbeafe) : hexRGB(0xfef9c3);
+    starCol[i*3] = sc[0]; starCol[i*3+1] = sc[1]; starCol[i*3+2] = sc[2];
+    starPh[i] = randRange(0, Math.PI * 2);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  starGeo.setAttribute('aColor', new THREE.BufferAttribute(starCol, 3));
+  starGeo.setAttribute('aPhase', new THREE.BufferAttribute(starPh, 1));
+  const starMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: uniforms.uTime, uPixelRatio: uniforms.uPixelRatio },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute vec3 aColor; attribute float aPhase;
+      uniform float uTime; uniform float uPixelRatio;
+      varying vec3 vColor; varying float vAlpha;
+      void main() {
+        vColor = aColor;
+        vAlpha = 0.22 + 0.72 * pow(0.5 + 0.5 * sin(uTime * 1.45 + aPhase * 3.0), 3.0);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(24.0 / max(-mv.z, 1.0) * uPixelRatio, 1.2, 4.5);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor; varying float vAlpha;
+      void main() {
+        float r = length(gl_PointCoord - 0.5);
+        if (r > 0.5) discard;
+        gl_FragColor = vec4(vColor, smoothstep(0.5, 0.0, r) * vAlpha);
+      }
+    `
+  });
+  const starField = new THREE.Points(starGeo, starMat);
+  scene.add(starField);
+
+  // Softly falling translucent blue & ivory drifting petals in background depth
+  const petalTex = (() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 26);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.6, 'rgba(190,225,255,0.55)');
+    g.addColorStop(1, 'rgba(150,200,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(32, 32, 12, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+    return new THREE.CanvasTexture(c);
+  })();
+  const fallingPetals = [];
+  for (let i = 0; i < 24; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: petalTex,
+      color: rand() > 0.4 ? 0x93c5fd : 0xfefce8,
+      transparent: true, opacity: randRange(0.14, 0.28),
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    const s = randRange(0.18, 0.42);
+    sp.scale.set(s * 0.72, s, 1);
+    sp.position.set(randRange(-6.2, 6.2), randRange(-4.0, 4.8), randRange(-3.2, -0.6));
+    sp.userData = { vy: randRange(0.22, 0.48), vx: randRange(-0.18, 0.22), ph: randRange(0, 6.28), rotSpd: randRange(-0.9, 0.9) };
+    scene.add(sp);
+    fallingPetals.push(sp);
+  }
+
+  // ---------- 11. Ambient Floating Bokeh Pollen / Firefly Dust ----------
+  const moteCount = 260;
+  const motePos = new Float32Array(moteCount * 3);
+  const moteCol = new Float32Array(moteCount * 3);
+  const motePhase = new Float32Array(moteCount);
+  const moteSpeed = new Float32Array(moteCount);
+  for (let i = 0; i < moteCount; i++) {
+    motePos[i*3]   = randRange(-5.6, 5.6);
+    motePos[i*3+1] = randRange(-3.4, 3.8);
+    motePos[i*3+2] = randRange(-3.2, 2.8);
+    const mc = rand() > 0.42 ? hexRGB(0xbae6fd) : hexRGB(0xfef08a);
+    moteCol[i*3] = mc[0]; moteCol[i*3+1] = mc[1]; moteCol[i*3+2] = mc[2];
+    motePhase[i] = randRange(0, Math.PI * 2);
+    moteSpeed[i] = randRange(0.14, 0.36);
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  moteGeo.setAttribute('aColor', new THREE.BufferAttribute(moteCol, 3));
+  moteGeo.setAttribute('aPhase', new THREE.BufferAttribute(motePhase, 1));
+  const moteMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: uniforms.uTime, uPixelRatio: uniforms.uPixelRatio, uGlowMult: uniforms.uGlowMult },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute vec3 aColor; attribute float aPhase;
+      uniform float uTime; uniform float uPixelRatio; uniform float uGlowMult;
+      varying vec3 vColor; varying float vAlpha;
+      void main() {
+        vec3 p = position;
+        p.x += sin(uTime * 0.45 + aPhase) * 0.28;
+        p.z += cos(uTime * 0.38 + aPhase * 1.2) * 0.22;
+        vColor = aColor;
+        vAlpha = (0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * 1.8 + aPhase * 2.5), 2.0)) * clamp(uGlowMult, 0.2, 1.8);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((16.0 + 18.0 * sin(aPhase + uTime * 1.2)) / max(-mv.z, 1.0) * uPixelRatio, 1.5, 11.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor; varying float vAlpha;
+      void main() {
+        float r = length(gl_PointCoord - 0.5);
+        if (r > 0.5) discard;
+        float glow = smoothstep(0.5, 0.0, r);
+        gl_FragColor = vec4(vColor, glow * glow * vAlpha * 0.72);
+      }
+    `
+  });
+  const pollenMotes = new THREE.Points(moteGeo, moteMat);
+  scene.add(pollenMotes);
+
+  // ---------- 12. Subtle Click/Tap Stardust Burst ----------
+  const burstMax = 120;
+  const burstPos = new Float32Array(burstMax * 3);
+  const burstVel = new Float32Array(burstMax * 3);
+  const burstCol = new Float32Array(burstMax * 3);
+  const burstLife = new Float32Array(burstMax);
+  for (let i = 0; i < burstMax; i++) burstLife[i] = 1.0;
+  const burstGeo = new THREE.BufferGeometry();
+  burstGeo.setAttribute('position', new THREE.BufferAttribute(burstPos, 3));
+  burstGeo.setAttribute('aColor', new THREE.BufferAttribute(burstCol, 3));
+  burstGeo.setAttribute('aLife', new THREE.BufferAttribute(burstLife, 1));
+  const burstMat = new THREE.ShaderMaterial({
+    uniforms: { uPixelRatio: uniforms.uPixelRatio },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute vec3 aColor; attribute float aLife; uniform float uPixelRatio;
+      varying vec3 vColor; varying float vAlpha;
+      void main() {
+        vColor = aColor;
+        vAlpha = max(0.0, 1.0 - aLife);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((0.06 * (1.0 - aLife * 0.6)) * 420.0 / max(-mv.z, 0.5) * uPixelRatio, 0.0, 12.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor; varying float vAlpha;
+      void main() {
+        if (vAlpha <= 0.01) discard;
+        float r = length(gl_PointCoord - 0.5);
+        if (r > 0.5) discard;
+        gl_FragColor = vec4(vColor, smoothstep(0.5, 0.05, r) * vAlpha);
+      }
+    `
+  });
+  scene.add(new THREE.Points(burstGeo, burstMat));
+  let burstCursor = 0;
+  const raycaster = new THREE.Raycaster();
+  const clickPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.6);
+  const pointerDownPos = { x: 0, y: 0 };
+  renderer.domElement.addEventListener('pointerdown', e => {
+    pointerDownPos.x = e.clientX; pointerDownPos.y = e.clientY;
+  });
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 6) return;
+    const ndc = new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hit = new THREE.Vector3();
+    if (!raycaster.ray.intersectPlane(clickPlane, hit)) return;
+    for (let k = 0; k < 28; k++) {
+      const idx = (burstCursor + k) % burstMax;
+      const a = (k / 28) * Math.PI * 2 + randRange(-0.15, 0.15);
+      const spd = randRange(0.45, 1.45);
+      burstPos[idx*3] = hit.x; burstPos[idx*3+1] = hit.y; burstPos[idx*3+2] = hit.z;
+      burstVel[idx*3] = Math.cos(a) * spd;
+      burstVel[idx*3+1] = Math.sin(a) * spd + 0.15;
+      burstVel[idx*3+2] = randRange(-0.35, 0.35);
+      const c = rand() > 0.38 ? hexRGB(0x7dd3fc) : hexRGB(0xfef08a);
+      burstCol[idx*3] = c[0]; burstCol[idx*3+1] = c[1]; burstCol[idx*3+2] = c[2];
+      burstLife[idx] = 0.0;
+    }
+    burstCursor = (burstCursor + 28) % burstMax;
+  });
+
+  // ---------- Smooth Interactive Orbit / Zoom Controls ----------
+  let targetTheta = 0.04, targetPhi = 1.45, targetDist = 9.4;
+  let currTheta = 0.04, currPhi = 1.45, currDist = 9.4;
+  let targetLook = new THREE.Vector3(0, 0.05, 0);
+  let currLook = new THREE.Vector3(0, 0.05, 0);
+  let autoRotate = true;
+  let isDragging = false, lastX = 0, lastY = 0;
+  let pinchDist = null;
+
+  function setPreset(name) {
+    autoRotate = false;
+    document.getElementById('btn-rotate').classList.remove('active');
+    if (name === 'front') {
+      targetTheta = 0.04; targetPhi = 1.45; targetDist = 9.4; targetLook.set(0, 0.05, 0);
+    } else if (name === 'closeup') {
+      targetTheta = 0.22; targetPhi = 1.42; targetDist = 4.15; targetLook.set(0.28, 0.25, 0.35);
+    } else if (name === 'top') {
+      targetTheta = 0.0; targetPhi = 0.58; targetDist = 6.8; targetLook.set(0, 0.55, 0.15);
+    } else if (name === 'side') {
+      targetTheta = 0.92; targetPhi = 1.38; targetDist = 7.9; targetLook.set(0, 0.22, 0.1);
+    }
+    document.querySelectorAll('[data-cam]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.cam === name);
+    });
+  }
+
+  document.querySelectorAll('[data-cam]').forEach(btn => {
+    btn.addEventListener('click', () => setPreset(btn.dataset.cam));
+  });
+
+  const dom = renderer.domElement;
+  dom.addEventListener('pointerdown', e => {
+    isDragging = true; lastX = e.clientX; lastY = e.clientY;
+    dom.setPointerCapture(e.pointerId);
+  });
+  dom.addEventListener('pointermove', e => {
+    if (!isDragging || pinchDist !== null) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    targetTheta -= dx * 0.007;
+    targetPhi = clamp(targetPhi - dy * 0.006, 0.32, 2.35);
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+      if (cinemaMode) {
+        cinemaManualUntil = elapsed + 6.0;
+      } else {
+        autoRotate = false;
+        document.getElementById('btn-rotate').classList.remove('active');
+      }
+    }
+  });
+  dom.addEventListener('pointerup', () => { isDragging = false; });
+  dom.addEventListener('pointercancel', () => { isDragging = false; });
+  dom.addEventListener('wheel', e => {
+    e.preventDefault();
+    targetDist = clamp(targetDist + e.deltaY * 0.0055, 2.6, 15.0);
+    if (cinemaMode) cinemaManualUntil = elapsed + 6.0;
+  }, { passive: false });
+  dom.addEventListener('dblclick', () => setPreset('front'));
+
+  // Pinch-to-zoom for mobile
+  dom.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    }
+  }, { passive: true });
+  dom.addEventListener('touchmove', e => {
+    if (e.touches.length === 2 && pinchDist !== null) {
+      const nd = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      targetDist = clamp(targetDist - (nd - pinchDist) * 0.018, 2.6, 15.0);
+      if (cinemaMode) cinemaManualUntil = elapsed + 6.0;
+      pinchDist = nd;
+    }
+  }, { passive: true });
+  dom.addEventListener('touchend', () => { pinchDist = null; }, { passive: true });
+
+  // ---------- UI Button Bindings ----------
+  let playing = true;
+  let revealTime = 9.0; // start fully bloomed for immediate clarity; click 'Gieo lại' to replay reveal
+  const REVEAL_DURATION = 9.0;
+  let showButterflies = true;
+  let elapsed = 0;
+  const btnPlay = document.getElementById('btn-play');
+  const btnReplay = document.getElementById('btn-replay');
+  const btnRotate = document.getElementById('btn-rotate');
+  const btnButterflies = document.getElementById('btn-butterflies');
+  const btnSettings = document.getElementById('btn-settings');
+  const settingsPanel = document.getElementById('settings-panel');
+  const stageLabel = document.getElementById('stage-label');
+  const showLights = true;
+
+  btnPlay.addEventListener('click', () => {
+    playing = !playing;
+    btnPlay.classList.toggle('active', playing);
+    document.getElementById('play-icon').textContent = playing ? '❚❚' : '▶';
+    document.getElementById('play-text').textContent = playing ? 'Tạm dừng' : 'Tiếp tục';
+  });
+  btnReplay.addEventListener('click', () => {
+    revealTime = 0;
+    playing = true;
+    btnPlay.classList.add('active');
+    document.getElementById('play-icon').textContent = '❚❚';
+    document.getElementById('play-text').textContent = 'Tạm dừng';
+    document.getElementById('sl-disperse').value = 0;
+    document.getElementById('val-disperse').textContent = '0%';
+    uniforms.uDisperse.value = 0;
+  });
+  btnRotate.addEventListener('click', () => {
+    autoRotate = !autoRotate;
+    btnRotate.classList.toggle('active', autoRotate);
+  });
+  btnButterflies.addEventListener('click', () => {
+    showButterflies = !showButterflies;
+    btnButterflies.classList.toggle('active', showButterflies);
+    bf1.wingPts.visible = bf1.aura.visible = bf1.trailPts.visible = bf1.ribbon.visible = showButterflies;
+    bf2.wingPts.visible = bf2.aura.visible = bf2.trailPts.visible = bf2.ribbon.visible = showButterflies;
+  });
+
+  btnSettings.addEventListener('click', () => {
+    settingsPanel.classList.toggle('hidden');
+    btnSettings.classList.toggle('active', !settingsPanel.classList.contains('hidden'));
+  });
+
+  // Sliders
+  document.getElementById('sl-disperse').addEventListener('input', e => {
+    const v = Number(e.target.value);
+    uniforms.uDisperse.value = v / 100;
+    document.getElementById('val-disperse').textContent = v + '%';
+  });
+  document.getElementById('sl-size').addEventListener('input', e => {
+    const v = Number(e.target.value) / 100;
+    uniforms.uSizeMult.value = v;
+    document.getElementById('val-size').textContent = v.toFixed(1) + 'x';
+  });
+  document.getElementById('sl-glow').addEventListener('input', e => {
+    const v = Number(e.target.value) / 100;
+    uniforms.uGlowMult.value = v;
+    document.getElementById('val-glow').textContent = v.toFixed(1) + 'x';
+    auraBlue.material.opacity = 0.24 * v;
+    auraCream.material.opacity = 0.14 * v;
+  });
+  document.getElementById('sl-wind').addEventListener('input', e => {
+    const v = Number(e.target.value) / 100;
+    uniforms.uWindMult.value = v;
+    document.getElementById('val-wind').textContent = v.toFixed(1) + 'x';
+  });
+
+  // ---------- Butterfly Flight with True Per-Particle Delay (Inertial Swarm Lag) ----------
+  const _bfDummy = new THREE.Object3D();
+  const _bfVec = new THREE.Vector3();
+  function updateButterfly(bf, t, orbitR, yBase, speed, phaseOff, dt) {
+    const angle = t * speed + phaseOff;
+    const x = Math.cos(angle) * orbitR;
+    const z = Math.sin(angle) * orbitR * 0.74 + 0.58;
+    const y = yBase + Math.sin(angle * 2.0 + phaseOff) * 0.62;
+
+    const nx = Math.cos(angle + 0.05) * orbitR;
+    const nz = Math.sin(angle + 0.05) * orbitR * 0.74 + 0.58;
+    const ny = yBase + Math.sin((angle + 0.05) * 2.0 + phaseOff) * 0.62;
+
+    _bfDummy.position.set(x, y, z);
+    _bfDummy.lookAt(nx, ny, nz);
+    _bfDummy.rotateX(Math.PI * 0.36);
+    _bfDummy.updateMatrix();
+    const m = _bfDummy.matrix;
+
+    bf.aura.position.set(x, y, z);
+    const flap = 0.34 + Math.sin(t * 11.5 + phaseOff) * 0.88;
+
+    // Update each wing particle with its own inertial delay -> soft, dreamy ghosting trail!
+    const count = bf.restX.length;
+    const wp = bf.worldPos;
+    for (let i = 0; i < count; i++) {
+      let lx = bf.restX[i], ly = bf.restY[i], lz = bf.restZ[i];
+      const sd = bf.sides[i];
+      if (sd !== 0) {
+        const ang = flap * sd;
+        const c = Math.cos(ang), s = Math.sin(ang);
+        const rx = lx * c - lz * s;
+        const rz = lx * s + lz * c;
+        lx = rx; lz = rz;
+      }
+      _bfVec.set(lx, ly, lz).applyMatrix4(m);
+      const idx = i * 3;
+      if (!bf.initialized) {
+        wp[idx] = _bfVec.x; wp[idx+1] = _bfVec.y; wp[idx+2] = _bfVec.z;
+      } else {
+        const k = 1 - Math.exp(-bf.followRates[i] * dt);
+        wp[idx]   += (_bfVec.x - wp[idx]) * k;
+        wp[idx+1] += (_bfVec.y - wp[idx+1]) * k;
+        wp[idx+2] += (_bfVec.z - wp[idx+2]) * k;
+      }
+    }
+    bf.initialized = true;
+    bf.wingPts.geometry.attributes.position.needsUpdate = true;
+
+    // Smooth luminous silk ribbon trail behind the butterfly path
+    bf.history.unshift([x, y, z]);
+    if (bf.history.length > bf.segs) bf.history.pop();
+    const len = bf.history.length;
+    for (let i = 0; i < bf.segs; i++) {
+      const p = bf.history[Math.min(i, len - 1)] || [x, y, z];
+      const frac = i / (bf.segs - 1);
+      const halfW = mix(0.11, 0.012, frac) * (0.85 + 0.15 * Math.sin(t * 5.2 - i * 0.25));
+      const driftY = Math.sin(t * 1.6 - i * 0.12) * 0.025 * frac;
+      bf.ribPos[(i*2)*3]     = p[0];
+      bf.ribPos[(i*2)*3 + 1] = p[1] + halfW + driftY;
+      bf.ribPos[(i*2)*3 + 2] = p[2];
+      bf.ribPos[(i*2+1)*3]   = p[0];
+      bf.ribPos[(i*2+1)*3+1] = p[1] - halfW + driftY;
+      bf.ribPos[(i*2+1)*3+2] = p[2];
+    }
+    bf.ribbon.geometry.attributes.position.needsUpdate = true;
+
+    // Drift stardust sparkles off the wings
+    const tCount = bf.tLife.length;
+    for (let i = 0; i < tCount; i++) {
+      bf.tLife[i] += dt * 0.72;
+      if (bf.tLife[i] > 1.0) {
+        bf.tLife[i] = 0.0;
+        bf.tPos[i*3]   = x + randNormal() * 0.18;
+        bf.tPos[i*3+1] = y + randNormal() * 0.18;
+        bf.tPos[i*3+2] = z + randNormal() * 0.18;
+        bf.tVel[i*3]   = randNormal() * 0.14;
+        bf.tVel[i*3+1] = randRange(-0.18, 0.08);
+        bf.tVel[i*3+2] = randNormal() * 0.14;
+      } else {
+        bf.tPos[i*3]   += bf.tVel[i*3] * dt;
+        bf.tPos[i*3+1] += bf.tVel[i*3+1] * dt;
+        bf.tPos[i*3+2] += bf.tVel[i*3+2] * dt;
+      }
+    }
+    bf.trailPts.geometry.attributes.position.needsUpdate = true;
+    bf.trailPts.geometry.attributes.aLife.needsUpdate = true;
+  }
+
+  // ---------- Toast Helper ----------
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.style.opacity = '1';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2400);
+  }
+
+  // ---------- Subtle Cursor Wind Interaction ----------
+  const targetCursorWind = new THREE.Vector2(0, 0);
+  window.addEventListener('pointermove', e => {
+    const nx = (e.clientX / window.innerWidth) * 2 - 1;
+    const ny = -(e.clientY / window.innerHeight) * 2 + 1;
+    targetCursorWind.set(nx, ny);
+  });
+
+  // ---------- Mood Lighting & Color Theme Switcher ----------
+  const themes = {
+    ice: {
+      tint: [1.0, 1.0, 1.0],
+      bg: 'radial-gradient(circle at 50% 42%, #06101c 0%, #02050a 48%, #000000 100%)',
+      aura1: 0x38bdf8, aura2: 0xfef3c7, ray1: 0xbde0fe, ray2: 0xfef3c7,
+      titleShadow: '0 0 18px rgba(125,211,252,0.75)'
+    },
+    sunset: {
+      tint: [1.14, 0.94, 0.80],
+      bg: 'radial-gradient(circle at 50% 42%, #1d1007 0%, #0a0503 52%, #000000 100%)',
+      aura1: 0xf59e0b, aura2: 0xfde68a, ray1: 0xfcd34d, ray2: 0xfdba74,
+      titleShadow: '0 0 18px rgba(251,191,36,0.75)'
+    },
+    lavender: {
+      tint: [1.02, 0.90, 1.18],
+      bg: 'radial-gradient(circle at 50% 42%, #140b24 0%, #06030d 52%, #000000 100%)',
+      aura1: 0xa78bfa, aura2: 0xf5d0fe, ray1: 0xc4b5fd, ray2: 0xfbcfe8,
+      titleShadow: '0 0 18px rgba(196,181,253,0.75)'
+    }
+  };
+  document.querySelectorAll('[data-theme]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.theme;
+      const th = themes[key];
+      if (!th) return;
+      document.querySelectorAll('[data-theme]').forEach(b => b.classList.toggle('active', b === btn));
+      uniforms.uThemeTint.value.set(th.tint[0], th.tint[1], th.tint[2]);
+      wrap.style.background = th.bg;
+      auraBlue.material.color.setHex(th.aura1);
+      auraCream.material.color.setHex(th.aura2);
+      ray1.material.color.setHex(th.ray1);
+      ray2.material.color.setHex(th.ray2);
+      document.getElementById('note-display-title').style.textShadow = th.titleShadow;
+    });
+  });
+
+  // ---------- Ambient Web Audio Pentatonic Wind Chimes (No external files!) ----------
+  let audioCtx = null, soundOn = false, chimeTimer = null;
+  const chimeNotes = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66]; // C major pentatonic
+  function playChime() {
+    if (!soundOn || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const freq = chimeNotes[Math.floor(Math.random() * chimeNotes.length)];
+    const osc = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine'; osc.frequency.value = freq;
+    osc2.type = 'triangle'; osc2.frequency.value = freq * 2.003;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.042, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.8);
+    osc.connect(gain); osc2.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(now); osc2.start(now);
+    osc.stop(now + 2.9); osc2.stop(now + 2.9);
+    chimeTimer = setTimeout(playChime, 1100 + Math.random() * 2100);
+  }
+  const btnSound = document.getElementById('btn-sound');
+  btnSound.addEventListener('click', () => {
+    soundOn = !soundOn;
+    btnSound.classList.toggle('active', soundOn);
+    document.getElementById('sound-icon').textContent = soundOn ? '♫' : '♪';
+    if (soundOn) {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      playChime();
+      showToast('Đã bật chuông gió dịu nhẹ');
+    } else {
+      clearTimeout(chimeTimer);
+      showToast('Đã tắt âm thanh');
+    }
+  });
+
+  // ---------- Greeting Card / Love Note Modal ----------
+  const noteModal = document.getElementById('note-modal');
+  const noteDisplay = document.getElementById('note-display');
+  const noteTitleEl = document.getElementById('note-display-title');
+  const noteBodyEl = document.getElementById('note-display-body');
+  const noteInTitle = document.getElementById('note-input-title');
+  const noteInBody = document.getElementById('note-input-body');
+
+  document.getElementById('btn-note').addEventListener('click', () => noteModal.classList.remove('hidden'));
+  document.getElementById('note-close').addEventListener('click', () => noteModal.classList.add('hidden'));
+  document.getElementById('note-clear').addEventListener('click', () => {
+    noteInTitle.value = ''; noteInBody.value = '';
+    noteTitleEl.textContent = ''; noteBodyEl.textContent = '';
+    noteDisplay.classList.add('hidden');
+    noteModal.classList.add('hidden');
+  });
+  document.getElementById('note-save').addEventListener('click', () => {
+    const t = noteInTitle.value.trim();
+    const b = noteInBody.value.trim();
+    noteTitleEl.textContent = t;
+    noteBodyEl.textContent = b;
+    noteDisplay.classList.toggle('hidden', !t && !b);
+    noteModal.classList.add('hidden');
+    if (t || b) showToast('Đã gắn lời chúc lên bó hoa');
+  });
+
+  // ---------- High-Res PNG Snapshot (with greeting note composited!) ----------
+  document.getElementById('btn-snap').addEventListener('click', () => {
+    renderer.render(scene, camera);
+    const glCanvas = renderer.domElement;
+    const out = document.createElement('canvas');
+    out.width = glCanvas.width; out.height = glCanvas.height;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#02050a';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(glCanvas, 0, 0);
+    const t = noteTitleEl.textContent.trim();
+    const b = noteBodyEl.textContent.trim();
+    if (t || b) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e0f2fe';
+      ctx.shadowColor = 'rgba(125,211,252,0.85)';
+      ctx.shadowBlur = 16;
+      const baseFont = Math.max(18, Math.round(out.height * 0.032));
+      if (t) {
+        ctx.font = `italic ${baseFont}px "Playfair Display", Georgia, serif`;
+        ctx.fillText(t, out.width / 2, out.height - Math.round(baseFont * 2.5));
+      }
+      if (b) {
+        ctx.shadowBlur = 8;
+        ctx.font = `${Math.round(baseFont * 0.56)}px Inter, sans-serif`;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText(b, out.width / 2, out.height - Math.round(baseFont * 1.4));
+      }
+    }
+    const link = document.createElement('a');
+    link.download = 'roselily-bouquet.png';
+    link.href = out.toDataURL('image/png');
+    link.click();
+    showToast('Đã lưu ảnh PNG!');
+  });
+
+  // ---------- Cinema Mode (Auto-hides HUD & flies poetic camera choreography!) ----------
+  let cinemaMode = false;
+  let cinemaTime = 0;
+  let cinemaManualUntil = 0;
+  const mainHeader = document.getElementById('main-header');
+  const camBar = document.getElementById('cam-bar');
+  const btnExitCinema = document.getElementById('btn-exit-cinema');
+  const btnCinema = document.getElementById('btn-cinema');
+
+  function setCinemaMode(on) {
+    cinemaMode = on;
+    mainHeader.style.opacity = on ? '0' : '1';
+    mainHeader.style.pointerEvents = on ? 'none' : 'none';
+    mainHeader.classList.toggle('hidden', on);
+    camBar.style.opacity = on ? '0' : '1';
+    camBar.classList.toggle('hidden', on);
+    settingsPanel.classList.add('hidden');
+    btnSettings.classList.remove('active');
+    btnExitCinema.classList.toggle('hidden', !on);
+    if (on) {
+      cinemaTime = 0;
+      playing = true;
+      showToast('Chế độ Cinema — Bấm Thoát Cinema để quay lại');
+    }
+  }
+  btnCinema.addEventListener('click', () => setCinemaMode(true));
+  btnExitCinema.addEventListener('click', () => setCinemaMode(false));
+
+  // ---------- Shareable Gift Link (URL Hash State) ----------
+  let currentThemeKey = 'ice';
+  document.querySelectorAll('[data-theme]').forEach(btn => {
+    btn.addEventListener('click', () => { currentThemeKey = btn.dataset.theme || 'ice'; });
+  });
+
+  function copyFallback(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); showToast('Đã sao chép link quà tặng!'); }
+    catch { showToast('Không thể sao chép tự động'); }
+    document.body.removeChild(ta);
+  }
+  document.getElementById('note-share').addEventListener('click', () => {
+    const params = new URLSearchParams();
+    const t = noteInTitle.value.trim();
+    const b = noteInBody.value.trim();
+    if (t) params.set('t', t);
+    if (b) params.set('b', b);
+    params.set('th', currentThemeKey);
+    const url = window.location.href.split('#')[0] + '#' + params.toString();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(() => showToast('Đã sao chép link quà tặng!')).catch(() => copyFallback(url));
+    } else {
+      copyFallback(url);
+    }
+  });
+
+  // Restore gift note & theme if opened from a shared link
+  try {
+    if (window.location.hash && window.location.hash.length > 1) {
+      const p = new URLSearchParams(window.location.hash.slice(1));
+      const t = p.get('t') || '', b = p.get('b') || '', th = p.get('th') || '';
+      if (t || b) {
+        noteInTitle.value = t; noteInBody.value = b;
+        noteTitleEl.textContent = t; noteBodyEl.textContent = b;
+        noteDisplay.classList.remove('hidden');
+      }
+      if (th && themes[th]) {
+        const thBtn = document.querySelector(`[data-theme="${th}"]`);
+        if (thBtn) thBtn.click();
+      }
+    }
+  } catch (err) {}
+
+  // ---------- Main Animation Loop ----------
+  let lastNow = performance.now();
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min((now - lastNow) / 1000, 0.05);
+    lastNow = now;
+
+    if (playing) {
+      elapsed += dt;
+      revealTime = Math.min(REVEAL_DURATION, revealTime + dt);
+      if (cinemaMode) {
+        if (!isDragging && elapsed > cinemaManualUntil) {
+          cinemaTime += dt;
+          const cyc = (cinemaTime * 0.14) % (Math.PI * 2);
+          targetTheta = Math.sin(cyc) * 0.72 + cinemaTime * 0.08;
+          targetPhi = 1.38 + Math.sin(cyc * 1.5) * 0.24;
+          targetDist = 7.4 + Math.cos(cyc) * 2.5;
+          targetLook.set(Math.sin(cyc * 0.7) * 0.22, 0.12 + Math.sin(cyc) * 0.25, Math.max(0, -Math.cos(cyc)) * 0.35);
+        }
+      } else if (autoRotate && !isDragging) {
+        targetTheta += dt * 0.16;
+      }
+
+    }
+
+    const revealNorm = clamp(revealTime / REVEAL_DURATION, 0, 1);
+    uniforms.uTime.value = elapsed;
+    uniforms.uCursorWind.value.lerp(targetCursorWind, 0.05);
+    uniforms.uReveal.value = revealNorm;
+
+    // Update stage badge
+    if (uniforms.uDisperse.value > 0.05) {
+      stageLabel.textContent = 'Đang phân tán đám mây điểm';
+    } else if (revealNorm < 0.25) {
+      stageLabel.textContent = 'Dựng nơ lụa & giấy gói xốp...';
+    } else if (revealNorm < 0.5) {
+      stageLabel.textContent = 'Tạo tán lá & hoa phụ...';
+    } else if (revealNorm < 0.88) {
+      stageLabel.textContent = 'Kết tụ 3 bông hoa ly kép (Roselily)...';
+    } else {
+      stageLabel.textContent = 'Hoa ly kép xanh kem';
+    }
+
+    // Subtle breathing aura & gently swaying volumetric light rays
+    auraBlue.scale.set(9.6 + Math.sin(elapsed * 0.85) * 0.5, 8.2 + Math.cos(elapsed * 0.75) * 0.4, 1);
+    auraCream.scale.set(5.8 + Math.cos(elapsed * 1.05) * 0.35, 5.0 + Math.sin(elapsed * 0.95) * 0.3, 1);
+    if (showLights) {
+      ray1.material.opacity = 0.32 + 0.14 * Math.sin(elapsed * 0.55);
+      ray2.material.opacity = 0.28 + 0.12 * Math.cos(elapsed * 0.48);
+      ray3.material.opacity = 0.26 + 0.12 * Math.sin(elapsed * 0.62 + 1.4);
+      ray1.rotation.z = -0.34 + Math.sin(elapsed * 0.22) * 0.04;
+      ray2.rotation.z = -0.18 + Math.cos(elapsed * 0.19) * 0.035;
+      ray3.rotation.z = 0.26 + Math.sin(elapsed * 0.24) * 0.035;
+    }
+
+    // Counter-rotate celestial halo rings & drift translucent falling petals
+    if (showLights && playing) {
+      haloRing1.rotation.z += dt * 0.06;
+      haloRing2.rotation.z -= dt * 0.04;
+      haloRing3.rotation.z += dt * 0.03;
+      fallingPetals.forEach(p => {
+        p.position.y -= p.userData.vy * dt;
+        p.position.x += (p.userData.vx + Math.sin(elapsed * 0.8 + p.userData.ph) * 0.24) * dt;
+        p.material.rotation += p.userData.rotSpd * dt;
+        if (p.position.y < -4.2) {
+          p.position.y = 4.9;
+          p.position.x = randRange(-6.2, 6.2);
+        }
+      });
+    }
+
+    // Drift ambient pollen motes slowly upward
+    if (showLights && playing) {
+      for (let i = 0; i < moteCount; i++) {
+        motePos[i*3+1] += moteSpeed[i] * dt;
+        if (motePos[i*3+1] > 4.0) motePos[i*3+1] = -3.4;
+      }
+      moteGeo.attributes.position.needsUpdate = true;
+    }
+
+    // Update click/tap stardust burst particles
+    let burstDirty = false;
+    for (let i = 0; i < burstMax; i++) {
+      if (burstLife[i] < 1.0) {
+        burstLife[i] = Math.min(1.0, burstLife[i] + dt * 0.9);
+        burstPos[i*3]   += burstVel[i*3] * dt;
+        burstPos[i*3+1] += burstVel[i*3+1] * dt;
+        burstPos[i*3+2] += burstVel[i*3+2] * dt;
+        burstVel[i*3] *= 0.96; burstVel[i*3+1] *= 0.96; burstVel[i*3+2] *= 0.96;
+        burstDirty = true;
+      }
+    }
+    if (burstDirty) {
+      burstGeo.attributes.position.needsUpdate = true;
+      burstGeo.attributes.aLife.needsUpdate = true;
+    }
+
+    // Update butterflies (spiral closer during reveal, gracefully orbit after)
+    if (showButterflies) {
+      const bfRad1 = mix(2.1, 2.55, revealNorm);
+      const bfY1 = mix(-0.4, 1.35, smoothstep(0.0, 0.85, revealNorm));
+      updateButterfly(bf1, elapsed, bfRad1, bfY1, 0.62, 0.0, dt);
+
+      const bfRad2 = mix(1.65, 2.15, revealNorm);
+      const bfY2 = mix(0.2, 0.65, smoothstep(0.1, 0.9, revealNorm));
+      updateButterfly(bf2, elapsed, bfRad2, bfY2, -0.48, 2.9, dt);
+    }
+
+    // Damped spherical camera interpolation
+    currTheta = mix(currTheta, targetTheta, 0.062);
+    currPhi = mix(currPhi, targetPhi, 0.062);
+    currDist = mix(currDist, targetDist, 0.062);
+    currLook.lerp(targetLook, 0.062);
+
+    camera.position.set(
+      currLook.x + currDist * Math.sin(currPhi) * Math.sin(currTheta),
+      currLook.y + currDist * Math.cos(currPhi),
+      currLook.z + currDist * Math.sin(currPhi) * Math.cos(currTheta)
+    );
+    camera.lookAt(currLook);
+
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(animate);
+
+  // ---------- Responsive Resize ----------
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth, h = window.innerHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(pr);
+    uniforms.uPixelRatio.value = pr;
+  });
+})();
+</script>
+</body>
+</html>
